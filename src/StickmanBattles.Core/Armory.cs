@@ -1,6 +1,7 @@
 namespace StickmanBattles.Core;
 
-public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer, Crossbow, Bow, Whip, Flail, ThrowingAxe, Bomb, FireStaff, LightningStaff }
+public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer, Crossbow, Bow, Whip, Flail, ThrowingAxe, Bomb, FireStaff, LightningStaff,
+    Katana, Rapier, Scimitar, Halberd, Glaive, Nunchaku, BoStaff, Trident, Javelin, Sling }
 
 /// <summary>Extra behaviour for some weapons.</summary>
 public enum WeaponSpecial { None, Explode, Burn, Lightning }
@@ -21,8 +22,10 @@ public sealed record WeaponDef(
     WeaponSpecial Special = WeaponSpecial.None, float ParryMul = 1f)
 {
     public bool Magic => Shape is WeaponShape.FireStaff or WeaponShape.LightningStaff;
-    public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb;
-    public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger;
+    public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling;
+    public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident;
+    /// <summary>Long-hafted weapons held with both hands apart.</summary>
+    public bool Polearm => Shape is WeaponShape.Spear or WeaponShape.Halberd or WeaponShape.Glaive or WeaponShape.Trident or WeaponShape.BoStaff;
 }
 
 /// <summary>A shield. ParryBonus widens the parry window (seconds). ProjectileBlock: damage removed from bolts and arrows.</summary>
@@ -40,29 +43,45 @@ public static class Armory
     public static readonly List<WeaponDef> Weapons = new()
     {
         //            name         shape                   reach dmg  windup active recov  knock speed 2H     block  guardBreak
-        new("Dagger",     WeaponShape.Dagger,     44, 12,  0.14f, 0.08f, 0.14f,  60, 1.25f, false, 0.35f),
+        new("Dagger",     WeaponShape.Dagger,     44, 11,  0.14f, 0.08f, 0.14f,  60, 1.25f, false, 0.35f),
         new("Sword",      WeaponShape.Sword,      58, 14,  0.28f, 0.10f, 0.28f, 110, 1.00f, false, 0.55f),
-        new("Longsword",  WeaponShape.Longsword,  72, 18,  0.42f, 0.12f, 0.38f, 160, 0.92f, true,  0.65f),
-        new("Mace",       WeaponShape.Mace,       54, 19,  0.34f, 0.10f, 0.34f, 150, 0.95f, false, 0.45f, 0.35f),
-        new("Axe",        WeaponShape.Axe,        58, 19,  0.40f, 0.10f, 0.40f, 140, 0.95f, false, 0.40f, 0.20f),
+        new("Longsword",  WeaponShape.Longsword,  72, 18,  0.38f, 0.12f, 0.38f, 160, 0.92f, true,  0.65f),
+        new("Mace",       WeaponShape.Mace,       54, 20,  0.34f, 0.10f, 0.34f, 150, 0.95f, false, 0.45f, 0.35f),
+        new("Axe",        WeaponShape.Axe,        58, 21,  0.40f, 0.10f, 0.40f, 140, 0.95f, false, 0.40f, 0.20f),
         new("Spear",      WeaponShape.Spear,      92, 13,  0.28f, 0.12f, 0.40f, 120, 0.95f, true,  0.40f),
-        new("Warhammer",  WeaponShape.Warhammer,  66, 28,  0.52f, 0.12f, 0.55f, 240, 0.82f, true,  0.50f, 0.45f),
-        new("Crossbow",   WeaponShape.Crossbow,   40, 24,  0.30f, 0.05f, 0.22f,  90, 0.90f, true,  0.20f,
+        new("Warhammer",  WeaponShape.Warhammer,  66, 28,  0.48f, 0.12f, 0.55f, 240, 0.82f, true,  0.50f, 0.45f),
+        new("Crossbow",   WeaponShape.Crossbow,   40, 21,  0.30f, 0.05f, 0.22f,  90, 0.90f, true,  0.20f,
             Ranged: true, ProjectileSpeed: 620, ReloadTime: 2.3f, ProjectileGravity: 40),
-        new("Bow",        WeaponShape.Bow,        40, 13,  0.38f, 0.05f, 0.15f,  60, 1.00f, true,  0.20f,
+        new("Bow",        WeaponShape.Bow,        40, 12,  0.38f, 0.05f, 0.15f,  60, 1.00f, true,  0.20f,
             Ranged: true, ProjectileSpeed: 470, ReloadTime: 1.1f, ProjectileGravity: 260),
         // Long reach but flimsy, and poor for blocking.
         new("Whip",       WeaponShape.Whip,      112, 11,  0.26f, 0.12f, 0.28f,  70, 1.05f, false, 0.15f),
         // The ball swings around a guard: harder to parry and cuts through blocks.
-        new("Flail",      WeaponShape.Flail,      60, 18,  0.36f, 0.12f, 0.38f, 160, 0.95f, false, 0.35f, 0.35f, ParryMul: 0.5f),
+        new("Flail",      WeaponShape.Flail,      60, 17,  0.36f, 0.12f, 0.38f, 160, 0.95f, false, 0.35f, 0.35f, ParryMul: 0.5f),
         new("Throwing axes", WeaponShape.ThrowingAxe, 40, 11, 0.22f, 0.05f, 0.20f, 110, 1.00f, false, 0.30f,
             Ranged: true, ProjectileSpeed: 430, ReloadTime: 1.15f, ProjectileGravity: 520),
-        new("Bombs",      WeaponShape.Bomb,       40, 24,  0.30f, 0.05f, 0.25f, 260, 0.95f, false, 0.20f,
+        new("Bombs",      WeaponShape.Bomb,       40, 22,  0.30f, 0.05f, 0.25f, 260, 0.95f, false, 0.20f,
             Ranged: true, ProjectileSpeed: 360, ReloadTime: 2.4f, ProjectileGravity: 600, Special: WeaponSpecial.Explode),
-        new("Fire staff", WeaponShape.FireStaff,  40,  9,  0.34f, 0.05f, 0.20f,  70, 1.00f, true,  0.30f,
+        new("Fire staff", WeaponShape.FireStaff,  40, 10,  0.34f, 0.05f, 0.20f,  70, 1.00f, true,  0.30f,
             Ranged: true, ProjectileSpeed: 360, ReloadTime: 1.5f, ProjectileGravity: 0, Special: WeaponSpecial.Burn),
         new("Lightning staff", WeaponShape.LightningStaff, 40, 25, 0.40f, 0.05f, 0.25f, 150, 1.00f, true, 0.30f,
             Ranged: true, ProjectileSpeed: 1, ReloadTime: 2.6f, ProjectileGravity: 0, Special: WeaponSpecial.Lightning),
+
+        // Traditional blades.
+        new("Katana",     WeaponShape.Katana,     66, 15,  0.30f, 0.10f, 0.28f, 120, 1.05f, true,  0.55f),
+        new("Rapier",     WeaponShape.Rapier,     74, 10,  0.22f, 0.10f, 0.20f,  60, 1.15f, false, 0.50f),
+        new("Scimitar",   WeaponShape.Scimitar,   56, 13,  0.24f, 0.10f, 0.24f, 110, 1.10f, false, 0.45f),
+        // Polearms: long reach, slow to recover once someone gets inside.
+        new("Halberd",    WeaponShape.Halberd,    98, 21,  0.46f, 0.12f, 0.50f, 200, 0.85f, true,  0.50f, 0.30f),
+        new("Glaive",     WeaponShape.Glaive,     96, 17,  0.36f, 0.12f, 0.44f, 160, 0.90f, true,  0.45f),
+        new("Trident",    WeaponShape.Trident,    88, 15,  0.30f, 0.12f, 0.40f, 130, 0.92f, true,  0.45f),
+        new("Bo staff",   WeaponShape.BoStaff,    78, 10,  0.20f, 0.10f, 0.22f, 170, 1.05f, true,  0.65f),
+        // Fast little blows that are awkward to parry.
+        new("Nunchaku",   WeaponShape.Nunchaku,   46,  8,  0.13f, 0.10f, 0.13f,  70, 1.20f, false, 0.25f, ParryMul: 0.6f),
+        new("Javelins",   WeaponShape.Javelin,    40, 17,  0.30f, 0.05f, 0.22f, 150, 0.95f, false, 0.25f,
+            Ranged: true, ProjectileSpeed: 520, ReloadTime: 1.8f, ProjectileGravity: 300),
+        new("Sling",      WeaponShape.Sling,      40, 10,  0.32f, 0.05f, 0.18f,  90, 1.05f, false, 0.20f,
+            Ranged: true, ProjectileSpeed: 540, ReloadTime: 1.0f, ProjectileGravity: 220),
     };
 
     public static readonly List<ShieldDef> Shields = new()

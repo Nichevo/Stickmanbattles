@@ -220,10 +220,11 @@ public sealed partial class Game
     {
         if (Mode != GameMode.Teams || Tournament != null || f.IsBoss || o.IsBoss) return 0;
         float bonus = (o.MaxHp - o.Hp) * 0.4f; // finish off the weak one
+        int focus = 0;
         foreach (var ally in Fighters)
         {
             if (ally == f || !ally.Alive || Enemies(ally, f)) continue;
-            if (ally.Target == o) bonus += 70; // focus fire
+            if (ally.Target == o && focus++ < 2) bonus += 70; // focus fire, but don't send the whole team after one enemy
             if (o.Target == ally && ally.Hp < ally.MaxHp * 0.35f) bonus += 60; // peel for a hurt ally
         }
         return bonus;

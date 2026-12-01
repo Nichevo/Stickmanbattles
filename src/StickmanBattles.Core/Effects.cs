@@ -13,6 +13,7 @@ public sealed class Projectile
     public float Fuse = -1;      // bombs: seconds left once resting on the ground
     public float Spin;
     public bool Dead;
+    public bool Siege;           // aimed at a fort, not at anyone
 }
 
 /// <summary>A lightning strike: a warning mark on the floor, then the bolt.</summary>

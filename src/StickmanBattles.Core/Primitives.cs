@@ -45,3 +45,24 @@ public static class MathUtil
     public static float EaseIn(float t) { t = Clamp01(t); return t * t; }
     public static float Range(this Random r, float a, float b) => a + (float)r.NextDouble() * (b - a);
 }
+
+/// <summary>Draws through another canvas, scaled about a point. Used to make animals bigger without redoing their shapes.</summary>
+public sealed class ScaledCanvas : ICanvas
+{
+    private readonly ICanvas _c;
+    private readonly Vec2 _o;
+    private readonly float _k;
+    public ScaledCanvas(ICanvas inner, Vec2 origin, float scale) { _c = inner; _o = origin; _k = scale; }
+    private Vec2 P(Vec2 p) => _o + (p - _o) * _k;
+    public void Line(Vec2 a, Vec2 b, Rgba color, float width) => _c.Line(P(a), P(b), color, width * _k);
+    public void Circle(Vec2 c, float r, Rgba color, float width) => _c.Circle(P(c), r * _k, color, width * _k);
+    public void FillCircle(Vec2 c, float r, Rgba color) => _c.FillCircle(P(c), r * _k, color);
+    public void FillEllipse(Vec2 c, float rx, float ry, Rgba color) => _c.FillEllipse(P(c), rx * _k, ry * _k, color);
+    public void FillPolygon(Vec2[] pts, Rgba color) => _c.FillPolygon(pts.Select(P).ToArray(), color);
+    public void FillRect(float x, float y, float w, float h, Rgba color)
+    {
+        var p = P(new Vec2(x, y));
+        _c.FillRect(p.X, p.Y, w * _k, h * _k, color);
+    }
+    public void Text(string text, Vec2 pos, float size, Rgba color, bool centered) => _c.Text(text, P(pos), size * _k, color, centered);
+}

@@ -1,6 +1,6 @@
 namespace StickmanBattles.Core;
 
-public enum AnimalKind { Dog, Bird, Rabbit }
+public enum AnimalKind { Dog, Bird, Rabbit, Cat }
 public enum AnimalState { Idle, Run, Bite, Hurt, Flee, Fly }
 
 /// <summary>
@@ -15,6 +15,7 @@ public sealed class Animal
     public int Facing = 1;
     public float Hp = 30;
     public Fighter? Owner;
+    public Fighter? Prey;        // who a dog is going after
     public AnimalState State;
     public float StateTime, StateDur;
     public float Cooldown;
@@ -24,6 +25,8 @@ public sealed class Animal
     public float TargetY;
     public Rgba Color;
     public bool BitThisLunge;
+    public int Scares;           // critters move somewhere quieter a few times, then give up and leave
+    public float Panic;          // running or flying fast after a scare
     public bool Gone;
 
     public void Set(AnimalState s, float dur = 0) { State = s; StateTime = 0; StateDur = dur; }

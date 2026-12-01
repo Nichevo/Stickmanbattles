@@ -68,7 +68,7 @@ internal sealed class ControlPanel : Form
     private readonly ListView _fighterList = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Height = 190, Dock = DockStyle.Top };
     private readonly TextBox _rename = new() { Width = 140, MaxLength = 16 };
     private readonly Label _fighterInfo = new() { AutoSize = true, MaximumSize = new Size(560, 0) };
-    private readonly ComboBox _hat = Dropdown(), _armor = Dropdown(), _cape = Dropdown();
+    private readonly ComboBox _hat = Dropdown(), _armor = Dropdown(), _cape = Dropdown(), _trait = Dropdown();
     private readonly CheckBox _autoGear = new() { Text = "Dress automatically in the best gear it has unlocked", AutoSize = true };
     private string? _selectedFighter;
 
@@ -213,9 +213,10 @@ internal sealed class ControlPanel : Form
         var p = Page();
         p.Controls.Add(_status);
         p.Controls.Add(Heading("Fight"));
-        p.Controls.Add(Choice("Mode", new[] { ("1 vs 1, king of the hill", GameMode.Duel), ("2 vs 2 teams", GameMode.Teams), ("Free for all", GameMode.FreeForAll) },
+        p.Controls.Add(Choice("Mode", new[] { ("1 vs 1, king of the hill", GameMode.Duel), ("Teams", GameMode.Teams), ("Free for all", GameMode.FreeForAll) },
             s => s.Mode, (s, v) => s.Mode = v));
-        p.Controls.Add(Slider("Free-for-all fighters", 3, 8, s => s.Fighters, (s, v) => s.Fighters = v, v => v.ToString()));
+        p.Controls.Add(Slider("Team size", 2, 5, s => s.TeamSize, (s, v) => s.TeamSize = v, v => $"{v} vs {v}"));
+        p.Controls.Add(Slider("Free-for-all fighters", 3, 10, s => s.Fighters, (s, v) => s.Fighters = v, v => v.ToString()));
         p.Controls.Add(Slider("Game speed", 3, 30, s => (int)MathF.Round(s.GameSpeed * 10), (s, v) => s.GameSpeed = v / 10f, v => $"{v / 10f:0.0}x"));
         p.Controls.Add(Check("Fighters learn from their fights", s => s.Learning, (s, v) => s.Learning = v));
         p.Controls.Add(Check("Level bonuses (a little more health and damage as they level up)", s => s.LevelBonuses, (s, v) => s.LevelBonuses = v));
@@ -239,8 +240,15 @@ internal sealed class ControlPanel : Form
         p.Controls.Add(Check("Slow-motion knockouts", s => s.SlowMotion, (s, v) => s.SlowMotion = v));
         p.Controls.Add(Check("Ragdoll knockouts", s => s.Ragdolls, (s, v) => s.Ragdolls = v));
         p.Controls.Add(Check("War dogs (fighters sometimes bring one)", s => s.Companions, (s, v) => s.Companions = v));
-        p.Controls.Add(Check("Birds and rabbits wander through", s => s.Critters, (s, v) => s.Critters = v));
+        p.Controls.Add(Check("Birds, rabbits and cats wander through", s => s.Critters, (s, v) => s.Critters = v));
+        p.Controls.Add(Heading("Personality"));
+        p.Controls.Add(Check("Fighters have personalities (reckless, cowardly, show-off...) that change how they fight", s => s.Personalities, (s, v) => s.Personalities = v));
+        p.Controls.Add(Check("Speech bubbles: taunts, celebrations and grudges", s => s.Taunts, (s, v) => s.Taunts = v));
+        p.Controls.Add(Heading("Factions"));
+        p.Controls.Add(Check("Team forts and raids (teams mode), and the king's banner (1 vs 1)", s => s.Forts, (s, v) => s.Forts = v));
+        p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(
+            Btn("Start a raid", () => _host.Post(g => g.StartRaid())),
             Btn("Summon a boss now", () => _host.Post(g => g.SummonBoss())),
             Btn("Start a tournament", () => _host.Post(g => g.StartTournament())),
             Btn("End tournament", () => _host.Post(g => g.EndTournament()))));
@@ -256,6 +264,15 @@ internal sealed class ControlPanel : Form
     private TabPage DisplayTab()
     {
         var p = Page();
+        p.Controls.Add(Heading("Weather and time of day"));
+        p.Controls.Add(Choice("Weather", new[]
+        {
+            ("Follow the seasons", WeatherSetting.Seasons), ("Always clear", WeatherSetting.Clear), ("Rain", WeatherSetting.Rain),
+            ("Thunderstorms", WeatherSetting.Storm), ("Snow", WeatherSetting.Snow), ("No weather or seasons at all", WeatherSetting.Off),
+        }, s => s.Weather, (s, v) => s.Weather = v));
+        p.Controls.Add(Check("Night falls on your PC's clock (stars, and the fighters light lanterns)", s => s.DayNight, (s, v) => s.DayNight = v));
+        p.Controls.Add(Check("Seasonal touches: snow settling, autumn leaves, spring flowers, summer fireflies", s => s.SeasonalTouches, (s, v) => s.SeasonalTouches = v));
+        p.Controls.Add(Note("Rain puts fires out faster and snow slows everyone down a little."));
         p.Controls.Add(Heading("On screen"));
         p.Controls.Add(Check("Names, health bars and the score line", s => s.ShowHud, (s, v) => s.ShowHud = v));
         p.Controls.Add(Check("Damage numbers", s => s.ShowDamageNumbers, (s, v) => s.ShowDamageNumbers = v));
@@ -289,7 +306,7 @@ internal sealed class ControlPanel : Form
         var p = Page();
         _fighterList.Dock = DockStyle.None;
         _fighterList.Width = 580;
-        foreach (var (h, w) in new[] { ("Fighter", 90), ("Lv", 36), ("Wins", 48), ("Losses", 52), ("Parries", 56), ("Best streak", 74), ("Rival", 70), ("Holding", 140) })
+        foreach (var (h, w) in new[] { ("Fighter", 90), ("Lv", 36), ("Wins", 48), ("Losses", 52), ("Parries", 56), ("Best streak", 74), ("Rival", 70), ("Personality", 80), ("Holding", 120) })
             _fighterList.Columns.Add(h, w);
         _fighterList.SelectedIndexChanged += (_, _) =>
         {
@@ -305,6 +322,15 @@ internal sealed class ControlPanel : Form
             if (id == null || name.Length == 0) return;
             _host.Post(g => { if (g.Save.Fighters.TryGetValue(id, out var r)) r.DisplayName = name; Renamed?.Invoke(); });
         })));
+        p.Controls.Add(Row(Lbl("Personality", 60), _trait));
+        foreach (var t in Game.AllTraits) _trait.Items.Add(Game.Describe(t));
+        _trait.Width = 300;
+        _trait.SelectedIndexChanged += (_, _) =>
+        {
+            if (_loading || _selectedFighter == null || _trait.SelectedIndex < 0) return;
+            var id = _selectedFighter; var trait = Game.AllTraits[_trait.SelectedIndex].ToString();
+            _host.Post(g => { if (g.Save.Fighters.TryGetValue(id, out var r)) { r.Trait = trait; Renamed?.Invoke(); } });
+        };
         p.Controls.Add(Heading("Gear (pick anything to award it)"));
         p.Controls.Add(Row(Lbl("Hat", 60), _hat));
         p.Controls.Add(Row(Lbl("Armour", 60), _armor));
@@ -443,7 +469,7 @@ internal sealed class ControlPanel : Form
         _fighterList.Items.Clear();
         foreach (var f in snap.Fighters.OrderByDescending(f => f.Wins))
         {
-            var it = new ListViewItem(new[] { f.Shown, f.Level.ToString(), f.Wins.ToString(), f.Losses.ToString(), f.Parries.ToString(), f.BestStreak.ToString(), f.Rival ?? "", f.NowHolding ?? "(resting)" })
+            var it = new ListViewItem(new[] { f.Shown, f.Level.ToString(), f.Wins.ToString(), f.Losses.ToString(), f.Parries.ToString(), f.BestStreak.ToString(), f.Rival ?? "", f.Trait, f.NowHolding ?? "(resting)" })
             {
                 Tag = f.Id, ForeColor = Color.FromArgb(f.Color.R, f.Color.G, f.Color.B), Selected = f.Id == _selectedFighter,
             };
@@ -515,6 +541,7 @@ internal sealed class ControlPanel : Form
         Pick(_armor, GearSlot.Armor, f.Armor);
         Pick(_cape, GearSlot.Cape, f.Cape);
         _autoGear.Checked = f.AutoGear;
+        _trait.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllTraits, t => t.ToString() == f.Trait));
         _loading = false;
         ShowFighterInfo(snap);
     }

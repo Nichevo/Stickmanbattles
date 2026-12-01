@@ -13,7 +13,12 @@ public static class Painter
 
     public static void Draw(Game g, ICanvas c, bool hud = true)
     {
+        DrawSky(g, c);
         foreach (var p in g.Platforms) if (p.Drawn) DrawPlatform(g, c, p);
+        DrawGroundCover(g, c);
+        foreach (var fort in g.Forts) DrawFort(g, c, fort);
+        DrawLanternGlow(g, c);
+        if (g.Settings.Forts) DrawKingsBanner(g, c);
 
         foreach (var f in g.Fighters)
         {
@@ -35,12 +40,13 @@ public static class Painter
         foreach (var s in g.Strikes) if (!s.Fired) DrawStrike(g, c, s);
         foreach (var a in g.Animals) DrawAnimal(g, c, a);
         foreach (var f in g.Fighters) if (!f.Alive) DrawFighter(g, c, f);
-        foreach (var f in g.Fighters) if (f.Alive) DrawFighter(g, c, f);
+        foreach (var f in g.Fighters) if (f.Alive) { DrawFighter(g, c, f); DrawLantern(g, c, f); }
         foreach (var p in g.Projectiles) DrawProjectile(c, p, g.Time);
         foreach (var s in g.Strikes) if (s.Fired) DrawStrike(g, c, s);
 
         foreach (var p in g.Particles)
             c.FillCircle(p.Pos, p.Size, p.Color.WithAlpha(MathUtil.Clamp01(p.Life / p.MaxLife * 1.5f)));
+        DrawWeather(g, c);
 
         if (hud) foreach (var f in g.Fighters) if (f.Alive && f.State != FState.Waiting) DrawHud(g, c, f);
 
@@ -50,6 +56,8 @@ public static class Painter
             float pop = 1 + 0.4f * MathUtil.Clamp01((t.Life - t.MaxLife + 0.12f) / 0.12f);
             c.Text(t.Text, t.Pos, t.Size * pop, t.Color.WithAlpha(a), true);
         }
+
+        foreach (var sp in g.Speeches) DrawSpeech(g, c, sp, hud);
 
         if (hud)
         {
@@ -91,7 +99,8 @@ public static class Painter
         else if (w.Thrown) { idleA = 0.9f; idleW = -0.6f; }
         else if (w.Ranged) { idleA = 0.9f; idleW = 0.55f; }
         else if (w.Thrust) { idleA = 0.35f; idleW = -0.15f; }
-        else if (w.Shape is WeaponShape.Whip or WeaponShape.Flail) { idleA = 0.7f; idleW = -0.5f; }
+        else if (w.Shape is WeaponShape.Whip or WeaponShape.Flail or WeaponShape.Nunchaku) { idleA = 0.7f; idleW = -0.5f; }
+        else if (w.Polearm) { idleA = 0.5f; idleW = -1.25f; }
         else { idleA = 0.6f; idleW = -1.0f; }
         p.ArmFront = idleA; p.WeaponAng = idleW;
         if (f.Shield != null) p.ArmBack = 0.75f;
@@ -238,7 +247,7 @@ public static class Painter
         var w = f.Weapon;
         if (w.TwoHanded && f.State != FState.Stunned && f.State != FState.Dead)
         {
-            handB = w.Shape == WeaponShape.Spear ? handF - wdir * 11 * k
+            handB = w.Polearm ? handF - wdir * 11 * k
                 : w.Magic ? handF - wdir * 9 * k
                 : handF + wdir * (w.Ranged ? 9 : 6) * k;
             if (w.Shape == WeaponShape.Bow) handB = handF - wdir * (5 + 10 * p.Draw) * k;
@@ -584,6 +593,109 @@ public static class Painter
             case WeaponShape.ThrowingAxe:
                 if (f.Loaded) DrawHandAxe(c, hand, wd, edge, alpha, k);
                 break;
+            case WeaponShape.Katana:
+            {
+                var wrap = new Rgba(40, 40, 55);
+                L(hand - wd * 9, hand + wd * 2, wrap, 2.8f);
+                var mid = hand + wd * 19 + edge * 1.5f;
+                var tip = hand + wd * 37 + edge * 3.5f;
+                L(hand + wd * 2, mid, Steel, 2.5f);
+                L(mid, tip, Steel, 2.1f);
+                c.FillEllipse(hand + wd * 2, 2.6f * k, 2.6f * k, S(Gold.Darker(0.8f)));
+                break;
+            }
+            case WeaponShape.Rapier:
+            {
+                L(hand + wd * 2, hand + wd * 46, Steel, 1.4f);
+                c.Line(hand - wd * 4, hand + wd * 1, S(Wood), 2.4f * k);
+                c.FillCircle(hand + wd * 2, 3.2f * k, S(Gold.Darker(0.85f)));
+                c.Line(hand + wd * 2 + edge * 3.5f, hand - wd * 4 + edge * 2, S(Gold.Darker(0.85f)), 1 * k);
+                c.Line(hand + wd * 3 + edge * 5, hand + wd * 3 - edge * 5, S(DarkSteel), 1.4f * k);
+                break;
+            }
+            case WeaponShape.Scimitar:
+            {
+                c.Line(hand - wd * 4, hand + wd * 2, S(Wood), 3 * k);
+                var blade = new[] { hand + wd * 2 + edge * 1.5f, hand + wd * 16 + edge * 4.5f, hand + wd * 29 + edge * 7.5f, hand + wd * 21 + edge * 0.5f, hand + wd * 2 - edge * 1.8f };
+                c.FillPolygon(blade.Select(v => v + (v - hand) * 0.05f).ToArray(), S(Halo));
+                c.FillPolygon(blade, S(Steel));
+                c.Line(hand + wd * 2 + edge * 5, hand + wd * 2 - edge * 5, S(Gold.Darker(0.8f)), 2 * k);
+                break;
+            }
+            case WeaponShape.Halberd:
+            {
+                L(hand - wd * 20, hand + wd * 46, Wood, 2.5f);
+                var h = hand + wd * 38;
+                c.FillPolygon(new[] { h - wd * 4 + edge * 2, h - wd * 7 + edge * 12, h + wd * 6 + edge * 11, h + wd * 4 + edge * 2 }, S(Steel));
+                c.FillPolygon(new[] { h - wd * 2 - edge * 2, h - edge * 8, h + wd * 2 - edge * 2 }, S(DarkSteel));
+                c.FillPolygon(new[] { h + wd * 7 + edge * 2, h + wd * 18, h + wd * 7 - edge * 2 }, S(Steel));
+                break;
+            }
+            case WeaponShape.Glaive:
+            {
+                L(hand - wd * 18, hand + wd * 36, Wood, 2.5f);
+                var h = hand + wd * 34;
+                c.FillPolygon(new[] { h + edge * 2.5f, h + wd * 10 + edge * 5, h + wd * 21 + edge * 4, h + wd * 13 - edge * 2, h - edge * 2 }, S(Steel));
+                c.Line(h - edge * 3, h + edge * 3, S(DarkSteel), 2 * k);
+                break;
+            }
+            case WeaponShape.Trident:
+            {
+                L(hand - wd * 16, hand + wd * 38, Wood, 2.4f);
+                var h = hand + wd * 38;
+                L(h + edge * 6, h - edge * 6, Steel, 1.8f);
+                foreach (float side in new[] { -6f, 0f, 6f })
+                {
+                    float len = side == 0 ? 14 : 10;
+                    var root = h + edge * side;
+                    L(root, root + wd * len, Steel, 1.6f);
+                    c.FillPolygon(new[] { root + wd * (len - 2) + edge * 1.8f, root + wd * (len + 3), root + wd * (len - 2) - edge * 1.8f }, S(Steel));
+                }
+                break;
+            }
+            case WeaponShape.BoStaff:
+            {
+                L(hand - wd * 32, hand + wd * 40, Wood.Darker(0.9f), 2.6f);
+                c.Line(hand + wd * 36, hand + wd * 40, S(DarkSteel), 2.8f * k);
+                c.Line(hand - wd * 32, hand - wd * 28, S(DarkSteel), 2.8f * k);
+                break;
+            }
+            case WeaponShape.Nunchaku:
+            {
+                var dark = new Rgba(70, 45, 25);
+                L(hand - wd * 2, hand + wd * 13, dark, 2.8f);
+                var pivot = hand + wd * 13;
+                float ang = f.State switch
+                {
+                    FState.Windup when f.Attack is AttackKind.Normal or AttackKind.Heavy or AttackKind.Quick or AttackKind.Leap => time * 22 * f.Facing,
+                    FState.Strike => baseAng,
+                    FState.Recover => MathUtil.Lerp(baseAng, MathF.PI / 2, MathUtil.EaseOut(t)),
+                    _ => MathF.PI / 2 + MathF.Sin(time * 3 + f.X * 0.01f) * 0.3f,
+                };
+                var a0 = pivot + Vec2.Polar(ang, 4 * k);
+                c.Line(pivot, a0, S(DarkSteel), 1 * k);
+                L(a0, a0 + Vec2.Polar(ang, 14 * k), dark, 2.8f);
+                break;
+            }
+            case WeaponShape.Javelin:
+                if (f.Loaded)
+                {
+                    L(hand - wd * 18, hand + wd * 22, Wood, 1.8f);
+                    c.FillPolygon(new[] { hand + wd * 22 + edge * 2.2f, hand + wd * 30, hand + wd * 22 - edge * 2.2f }, S(Steel));
+                }
+                break;
+            case WeaponShape.Sling:
+            {
+                // Spun round overhead while winding up; otherwise it dangles.
+                var pouch = f.State == FState.Windup && f.Attack is not (AttackKind.Kick or AttackKind.Bash)
+                    ? hand + Vec2.Polar(time * 20 * f.Facing, 15 * k)
+                    : hand + new Vec2(f.Facing * 2, 14) * k;
+                var cord = new Rgba(110, 80, 50);
+                c.Line(hand, pouch, S(cord), 1 * k);
+                c.FillCircle(pouch, 2.6f * k, S(cord));
+                if (f.Loaded) c.FillCircle(pouch, 1.8f * k, S(new Rgba(130, 130, 130)));
+                break;
+            }
             case WeaponShape.Bomb:
                 if (f.Loaded) DrawBomb(c, hand + wd * 4, alpha, k, time, false);
                 break;
@@ -674,6 +786,10 @@ public static class Painter
             case WeaponShape.Bomb:
                 DrawBomb(c, p.Pos, 1, 1, time, p.Fuse >= 0 && p.Fuse < 0.3f && MathF.Sin(time * 50) > 0);
                 break;
+            case WeaponShape.Sling:
+                c.FillCircle(p.Pos, 3.6f, Halo);
+                c.FillCircle(p.Pos, 2.6f, new Rgba(120, 120, 125));
+                break;
             case WeaponShape.FireStaff:
             {
                 var back = p.Vel.Normalized * -1;
@@ -692,11 +808,12 @@ public static class Painter
     public static void DrawArrow(ICanvas c, Vec2 pos, float angle, WeaponShape kind, float alpha)
     {
         var d = Vec2.Polar(angle, 1);
-        float len = kind == WeaponShape.Bow ? 22 : 13;
+        float len = kind == WeaponShape.Bow ? 22 : kind == WeaponShape.Javelin ? 36 : 13;
         c.Line(pos - d * len, pos, Halo.WithAlpha(alpha * 0.8f), 3.6f);
-        c.Line(pos - d * len, pos, (kind == WeaponShape.Bow ? Wood : DarkSteel).WithAlpha(alpha), 1.6f);
+        c.Line(pos - d * len, pos, (kind is WeaponShape.Bow or WeaponShape.Javelin ? Wood : DarkSteel).WithAlpha(alpha), 1.6f);
         var n = new Vec2(-d.Y, d.X);
         c.FillPolygon(new[] { pos + d * 6, pos + n * 3 - d * 1, pos - n * 3 - d * 1 }, DarkSteel.WithAlpha(alpha));
+        if (kind == WeaponShape.Javelin) return;
         // fletching sweeps backward from the shaft
         c.Line(pos - d * (len - 5), pos - d * (len + 1) + n * 3f, new Rgba(220, 60, 60, (byte)(255 * alpha)), 1.4f);
         c.Line(pos - d * (len - 5), pos - d * (len + 1) - n * 3f, new Rgba(220, 60, 60, (byte)(255 * alpha)), 1.4f);
@@ -766,6 +883,309 @@ public static class Painter
         c.Text(p.Loadout.Describe, p.Pos + new Vec2(0, -20), 7.5f, new Rgba(90, 60, 30).WithAlpha(a), true);
     }
 
+    // ---------------------------------------------------------------- weather, seasons and night
+
+    private static void DrawSky(Game g, ICanvas c)
+    {
+        if (g.Night < 0.3f || g.Height < 260) return;
+        float a = (g.Night - 0.3f) / 0.7f;
+        // A few twinkling stars and the moon, high in the arena.
+        var rng = new Random(7);
+        int stars = (int)(g.Width / 60);
+        for (int i = 0; i < stars; i++)
+        {
+            float x = rng.NextSingle() * g.Width, y = 8 + rng.NextSingle() * Math.Min(160, g.Height * 0.3f);
+            float tw = 0.5f + 0.5f * MathF.Sin(g.Time * (1 + rng.NextSingle() * 2) + i);
+            c.FillCircle(new Vec2(x, y), 1.1f + tw * 0.5f, new Rgba(255, 250, 210, (byte)(170 * a * (0.5f + 0.5f * tw))));
+        }
+        var moon = new Vec2(g.Width * 0.3f, 34);
+        c.FillCircle(moon, 17, new Rgba(255, 250, 220, (byte)(40 * a)));
+        c.FillCircle(moon, 12, new Rgba(250, 245, 215, (byte)(230 * a)));
+        c.FillCircle(moon + new Vec2(-3, -2), 2.2f, new Rgba(220, 215, 190, (byte)(200 * a)));
+        c.FillCircle(moon + new Vec2(4, 3), 1.6f, new Rgba(220, 215, 190, (byte)(200 * a)));
+    }
+
+    private static void DrawGroundCover(Game g, ICanvas c)
+    {
+        if (g.SnowDepth > 0.2f)
+        {
+            float d = g.SnowDepth;
+            var snow = new Rgba(250, 252, 255, 235);
+            foreach (var p in g.Platforms)
+            {
+                float y = g.Ground - p.Height;
+                if (!p.Drawn) { c.FillRect(0, y - d + 1, g.Width, d, snow); continue; }
+                c.FillRect(p.Left - 1, y - d * 0.8f, p.Width + 2, d * 0.8f, snow);
+                c.FillCircle(new Vec2(p.Left, y - d * 0.4f), d * 0.45f, snow);
+                c.FillCircle(new Vec2(p.Right, y - d * 0.4f), d * 0.45f, snow);
+            }
+            foreach (var fort in g.Forts)
+                c.FillRect(fort.X - fort.Width / 2, g.Ground - (fort.Level == 1 ? fort.Height : 40) - 6 - d * 0.6f, fort.Width, d * 0.6f, snow);
+        }
+        if (g.Season == Season.Spring && g.Settings.SeasonalTouches && g.Settings.Weather != WeatherSetting.Off)
+        {
+            // Little flowers along the ground.
+            var rng = new Random(11);
+            for (float x = 20 + rng.NextSingle() * 40; x < g.Width - 10; x += 50 + rng.NextSingle() * 70)
+            {
+                var col = rng.Next(4) switch { 0 => new Rgba(240, 90, 120), 1 => new Rgba(250, 210, 60), 2 => new Rgba(170, 110, 230), _ => new Rgba(255, 255, 255) };
+                var top = new Vec2(x + MathF.Sin(g.Time * 1.5f + x) * 0.8f, g.Ground - 8);
+                c.Line(new Vec2(x, g.Ground), top, new Rgba(70, 150, 60), 1.2f);
+                for (int k = 0; k < 4; k++) c.FillCircle(top + Vec2.Polar(k * MathF.PI / 2, 1.8f), 1.5f, col);
+                c.FillCircle(top, 1.1f, new Rgba(250, 230, 120));
+            }
+        }
+    }
+
+    private static Vec2 LanternPos(Game g, Fighter f) => new(f.X - f.Facing * 9 * f.Size, g.Ground - f.Y - 30 * f.Size);
+
+    private static bool HasLantern(Game g, Fighter f) =>
+        g.Night > 0.15f && f.Alive && f.Ragdoll == null && f.State is not (FState.Waiting or FState.Dead) && !f.IsBoss;
+
+    private static void DrawLanternGlow(Game g, ICanvas c)
+    {
+        if (g.Night <= 0.15f) return;
+        float a = g.Night;
+        float flick = 1 + 0.06f * MathF.Sin(g.Time * 13);
+        foreach (var f in g.Fighters)
+        {
+            if (!HasLantern(g, f)) continue;
+            var p = LanternPos(g, f);
+            c.FillCircle(p, 46 * flick, new Rgba(255, 200, 90, (byte)(16 * a)));
+            c.FillCircle(p, 30 * flick, new Rgba(255, 200, 90, (byte)(20 * a)));
+            c.FillCircle(p, 16 * flick, new Rgba(255, 210, 110, (byte)(30 * a)));
+        }
+        foreach (var fort in g.Forts)
+        {
+            foreach (int side in new[] { -1, 1 })
+            {
+                var t = new Vec2(fort.X + side * (fort.Width / 2 - 3), g.Ground - (fort.Level == 1 ? fort.Height : 40) - 12);
+                c.FillCircle(t, 30 * flick, new Rgba(255, 170, 60, (byte)(22 * a)));
+                c.Line(t + new Vec2(0, 10), t, new Rgba(90, 60, 35), 2);
+                c.FillCircle(t + new Vec2(0, -2), 3.2f * flick, new Rgba(255, 150, 40, (byte)(230 * a)));
+                c.FillCircle(t + new Vec2(0, -3), 1.8f, new Rgba(255, 240, 150, (byte)(240 * a)));
+            }
+        }
+    }
+
+    private static void DrawLantern(Game g, ICanvas c, Fighter f)
+    {
+        if (!HasLantern(g, f)) return;
+        var p = LanternPos(g, f);
+        float sway = MathF.Sin(g.Time * 3 + f.X * 0.02f) * 1.5f;
+        var hook = p + new Vec2(f.Facing * 3, -6 * f.Size);
+        var body = p + new Vec2(sway, 0);
+        float s = f.Size;
+        c.Line(hook, body + new Vec2(0, -4 * s), Ink, 1);
+        c.FillRect(body.X - 3 * s, body.Y - 4 * s, 6 * s, 8 * s, new Rgba(60, 55, 50));
+        c.FillRect(body.X - 2 * s, body.Y - 3 * s, 4 * s, 6 * s, new Rgba(255, 215, 110, (byte)(255 * Math.Min(1, g.Night * 1.5f))));
+    }
+
+    private static void DrawWeather(Game g, ICanvas c)
+    {
+        foreach (var d in g.Drops)
+        {
+            switch (d.Kind)
+            {
+                case 0:
+                    c.Line(d.Pos, d.Pos - d.Vel * 0.018f, new Rgba(120, 150, 200, 150), 1.1f);
+                    break;
+                case 1:
+                    c.FillCircle(d.Pos, 2.3f, new Rgba(150, 170, 200, 110));
+                    c.FillCircle(d.Pos, 1.7f, new Rgba(255, 255, 255, 240));
+                    break;
+                case 2:
+                {
+                    float ang = MathF.Sin(d.Phase * 3) * 1.2f;
+                    var dir = Vec2.Polar(ang, 3.5f);
+                    c.FillPolygon(new[] { d.Pos - dir, d.Pos + Vec2.Polar(ang + 1.57f, 1.8f), d.Pos + dir, d.Pos + Vec2.Polar(ang - 1.57f, 1.8f) }, d.Color.WithAlpha(MathUtil.Clamp01(d.Life)));
+                    break;
+                }
+                default:
+                {
+                    float on = MathF.Max(0, MathF.Sin(d.Phase * 2.3f));
+                    if (on > 0.1f)
+                    {
+                        c.FillCircle(d.Pos, 4, new Rgba(220, 255, 120, (byte)(50 * on * g.Night)));
+                        c.FillCircle(d.Pos, 1.4f, new Rgba(240, 255, 160, (byte)(230 * on * g.Night)));
+                    }
+                    break;
+                }
+            }
+        }
+        if (g.BoltTime < 0.35f)
+        {
+            // Distant lightning: a jagged bolt from the top of the arena.
+            var rng = new Random((int)(g.BoltX * 10));
+            float a = 1 - g.BoltTime / 0.35f;
+            var p = new Vec2(g.BoltX, 0);
+            float bottom = g.Ground - 10;
+            while (p.Y < bottom)
+            {
+                var n = new Vec2(p.X + (rng.NextSingle() - 0.5f) * 30, Math.Min(bottom, p.Y + 20 + rng.NextSingle() * 25));
+                c.Line(p, n, new Rgba(200, 220, 255, (byte)(90 * a)), 6);
+                c.Line(p, n, new Rgba(255, 255, 255, (byte)(240 * a)), 2);
+                p = n;
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- forts
+
+    private static void Flag(Game g, ICanvas c, Vec2 top, float len, float h, Rgba col, int dir)
+    {
+        var pts = new Vec2[7];
+        for (int i = 0; i < 4; i++)
+        {
+            float k = i / 3f;
+            float wave = MathF.Sin(g.Time * 5 - k * 3 + top.X * 0.05f) * 2.2f * k;
+            pts[i] = top + new Vec2(dir * len * k, wave);
+            pts[6 - i] = top + new Vec2(dir * len * k, h + wave);
+        }
+        // Swallowtail notch.
+        pts[4] = top + new Vec2(dir * len * 0.82f, h * 0.5f + MathF.Sin(g.Time * 5 - 2.4f) * 2);
+        var shape = new[] { pts[0], pts[1], pts[2], pts[3], pts[4], pts[3] + new Vec2(0, h), pts[5], pts[6] };
+        c.FillPolygon(shape, col);
+    }
+
+    private static void DrawFort(Game g, ICanvas c, Fort fort)
+    {
+        float baseY = g.Ground;
+        float w = fort.Width, h = fort.Height, x0 = fort.X - w / 2, x1 = fort.X + w / 2;
+        int outward = fort.Team == 0 ? -1 : 1; // towers stand on the screen-edge side
+        var team = Game.TeamColors[fort.Team];
+        var wood = new Rgba(125, 85, 50, 235);
+        var woodDark = new Rgba(90, 60, 35, 235);
+        var stone = new Rgba(150, 148, 140, 235);
+        var stoneDark = new Rgba(110, 108, 100, 235);
+        float wallH = fort.Level == 1 ? h : 40;
+
+        if (fort.Level == 1)
+        {
+            // A palisade of sharpened stakes.
+            for (float x = x0 + 3; x <= x1 - 3; x += 6)
+            {
+                float sh = h - ((int)(x * 7) % 5);
+                c.FillRect(x - 2.6f, baseY - sh + 4, 5.2f, sh - 4, wood);
+                c.FillPolygon(new[] { new Vec2(x - 2.6f, baseY - sh + 4), new Vec2(x, baseY - sh - 1), new Vec2(x + 2.6f, baseY - sh + 4) }, wood);
+                c.Line(new Vec2(x + 2.6f, baseY - sh + 4), new Vec2(x + 2.6f, baseY), woodDark, 0.8f);
+            }
+            c.FillRect(x0 + 2, baseY - h * 0.45f, w - 4, 3, woodDark);
+        }
+        else
+        {
+            // Stone wall with battlements and a wooden gate.
+            c.FillRect(x0, baseY - wallH, w, wallH, stone);
+            for (float x = x0; x < x1 - 2; x += 10) c.FillRect(x, baseY - wallH - 6, 6, 6, stone);
+            for (int row = 1; row * 9 < wallH; row++)
+            {
+                float y = baseY - row * 9;
+                c.Line(new Vec2(x0, y), new Vec2(x1, y), stoneDark, 0.7f);
+                for (float x = x0 + (row % 2) * 7; x < x1; x += 14) c.Line(new Vec2(x, y), new Vec2(x, y + 9), stoneDark, 0.7f);
+            }
+            float gx = fort.X - outward * w * 0.15f;
+            c.FillRect(gx - 8, baseY - 22, 16, 22, woodDark);
+            c.FillCircle(new Vec2(gx, baseY - 22), 8, woodDark);
+            c.Line(new Vec2(gx, baseY - 30), new Vec2(gx, baseY), wood, 1);
+            if (fort.Level >= 3)
+            {
+                float tx = fort.X + outward * (w / 2 - 11);
+                float th = fort.Level == 3 ? h : h - 10;
+                c.FillRect(tx - 11, baseY - th, 22, th, stone);
+                for (float x = tx - 11; x < tx + 10; x += 8) c.FillRect(x, baseY - th - 6, 5, 6, stone);
+                c.FillRect(tx - 2, baseY - th + 12, 4, 9, new Rgba(40, 40, 50, 220)); // arrow slit
+                c.Line(new Vec2(tx, baseY - th - 6), new Vec2(tx, baseY - th - 30), woodDark, 1.4f);
+                Flag(g, c, new Vec2(tx, baseY - th - 30), 20, 11, team, -outward);
+            }
+            if (fort.Level >= 4)
+            {
+                float tx = fort.X - outward * (w / 2 - 9);
+                c.FillRect(tx - 9, baseY - h * 0.75f, 18, h * 0.75f, stone);
+                c.FillPolygon(new[] { new Vec2(tx - 11, baseY - h * 0.75f), new Vec2(tx, baseY - h * 0.75f - 18), new Vec2(tx + 11, baseY - h * 0.75f) }, team.Darker(0.8f));
+            }
+        }
+        if (fort.Level <= 2)
+        {
+            float fx = fort.X;
+            c.Line(new Vec2(fx, baseY - wallH - 2), new Vec2(fx, baseY - wallH - 26), woodDark, 1.4f);
+            Flag(g, c, new Vec2(fx, baseY - wallH - 26), 17, 10, team, -outward);
+        }
+        if (fort.Flash > 0) c.FillRect(x0, baseY - h, w, h, new Rgba(255, 255, 255, 90));
+        if (fort.Hp < fort.MaxHp - 0.5f)
+        {
+            float bw = w * 0.8f, by = baseY - h - 40;
+            c.FillRect(fort.X - bw / 2, by, bw, 4, new Rgba(40, 40, 40, 160));
+            c.FillRect(fort.X - bw / 2, by, bw * Math.Clamp(fort.Hp / fort.MaxHp, 0, 1), 4, team);
+        }
+        if (g.RaidTeam == 1 - fort.Team && (int)(g.Time * 3) % 2 == 0)
+            c.Text("under attack!", new Vec2(fort.X - outward * 10, baseY - h - 54), 8, team, true);
+    }
+
+    /// <summary>A banner on a pole at the screen edge in the king's colours, with the reign so far.</summary>
+    private static void DrawKingsBanner(Game g, ICanvas c)
+    {
+        if (g.Mode != GameMode.Duel || g.Tournament != null) return;
+        var reign = g.CurrentReign;
+        if (reign == null) return;
+        var color = ColorOf(reign.King);
+        float x = 10, baseY = g.Ground;
+        float top = Math.Max(26, baseY - 120);
+        c.Line(new Vec2(x, baseY), new Vec2(x, top), new Rgba(90, 60, 35, 230), 2.2f);
+        c.FillCircle(new Vec2(x, top), 2.6f, new Rgba(230, 190, 40));
+        float bw = 46, bh = 30;
+        var pts = new List<Vec2>();
+        for (int i = 0; i <= 4; i++)
+        {
+            float k = i / 4f;
+            pts.Add(new Vec2(x + 1 + bw * k, top + 4 + MathF.Sin(g.Time * 4 - k * 3) * 2 * k));
+        }
+        float tailY = top + 4 + bh;
+        var bottom = new List<Vec2>();
+        for (int i = 4; i >= 0; i--)
+        {
+            float k = i / 4f;
+            bottom.Add(new Vec2(x + 1 + bw * k, tailY + MathF.Sin(g.Time * 4 - k * 3) * 2 * k));
+        }
+        var notch = new Vec2(x + 1 + bw * 0.8f, top + 4 + bh * 0.5f + MathF.Sin(g.Time * 4 - 2.4f) * 2);
+        var shape = pts.Concat(new[] { notch }).Concat(bottom).ToArray();
+        c.FillPolygon(shape, color.WithAlpha(0.92f));
+        // A little crown.
+        var cr = new Vec2(x + 18, top + 13);
+        var gold = new Rgba(245, 200, 50);
+        c.FillPolygon(new[] { cr + new Vec2(-7, 4), cr + new Vec2(-7, -3), cr + new Vec2(-3.5f, 0), cr + new Vec2(0, -5), cr + new Vec2(3.5f, 0), cr + new Vec2(7, -3), cr + new Vec2(7, 4) }, gold);
+        c.Text($"{reign.KingName} x{reign.Survived}", new Vec2(x + 4, top + bh + 10), 8, color, false);
+    }
+
+    // ---------------------------------------------------------------- speech
+
+    private static void DrawSpeech(Game g, ICanvas c, Speech sp, bool hud)
+    {
+        var f = sp.Who;
+        float fx = f.Ragdoll != null ? f.Ragdoll.Center.X : f.X;
+        float headY = f.Ragdoll != null ? f.Ragdoll.Center.Y - 30 : g.Ground - f.Y - f.Height;
+        float a = MathUtil.Clamp01(Math.Min(sp.Age * 8, (sp.Life - sp.Age) * 3));
+        const float size = 8.5f;
+        float w = sp.Text.Length * size * 0.52f + 12, h = size + 9;
+        float bottom = headY - (hud && f.Alive ? 40 : 12);
+        float top = Math.Max(4, bottom - h);
+        bottom = top + h;
+        float cx = Math.Clamp(fx + f.Facing * 18, w / 2 + 4, g.Width - w / 2 - 4);
+        var edge = new Rgba(60, 60, 60, (byte)(200 * a));
+        var fill = new Rgba(255, 255, 255, (byte)(235 * a));
+        float r = h / 2;
+        // Outline, then the white pill and its tail.
+        c.FillRect(cx - w / 2 + r, top - 1, w - 2 * r, h + 2, edge);
+        c.FillCircle(new Vec2(cx - w / 2 + r, top + r), r + 1, edge);
+        c.FillCircle(new Vec2(cx + w / 2 - r, top + r), r + 1, edge);
+        var tail = new[] { new Vec2(cx - 5, bottom - 1), new Vec2(cx + 5, bottom - 1), new Vec2(Math.Clamp(fx, cx - 12, cx + 12), bottom + 7) };
+        c.FillPolygon(new[] { tail[0] + new Vec2(-1, 0), tail[1] + new Vec2(1, 0), tail[2] + new Vec2(0, 1.5f) }, edge);
+        c.FillRect(cx - w / 2 + r, top, w - 2 * r, h, fill);
+        c.FillCircle(new Vec2(cx - w / 2 + r, top + r), r, fill);
+        c.FillCircle(new Vec2(cx + w / 2 - r, top + r), r, fill);
+        c.FillPolygon(tail, fill);
+        c.Text(sp.Text, new Vec2(cx, top + 3.5f), size, f.Color.Darker(0.8f).WithAlpha(a), true);
+    }
+
     // ---------------------------------------------------------------- animals
 
     private static void DrawAnimal(Game g, ICanvas c, Animal a)
@@ -773,8 +1193,65 @@ public static class Painter
         var foot = new Vec2(a.X, g.Ground - a.Y);
         int d = a.Facing;
         var halo = Halo;
+        float k = a.Kind switch
+        {
+            AnimalKind.Dog => 1.3f * (a.Owner?.Size ?? 1f),
+            AnimalKind.Bird => 1.5f,
+            AnimalKind.Rabbit => 1.4f,
+            _ => 1.35f,
+        };
+        c = new ScaledCanvas(c, foot, k);
         switch (a.Kind)
         {
+            case AnimalKind.Cat:
+            {
+                var col = a.Color;
+                var dark = col.Darker(0.7f);
+                bool moving = a.State == AnimalState.Run || a.State == AnimalState.Flee || a.Airborne;
+                if (!moving)
+                {
+                    // Sitting, tail curled round, now and then a slow blink.
+                    var body = foot + new Vec2(-d * 2, -8);
+                    var head = foot + new Vec2(d * 2.5f, -17);
+                    float sway = MathF.Sin(g.Time * 1.7f + a.X) * 2;
+                    var t0 = foot + new Vec2(-d * 6, -2); var t1 = foot + new Vec2(-d * 13, -1); var t2 = foot + new Vec2(-d * (14 + sway * 0.3f), -7 + sway);
+                    c.FillEllipse(body, 6.5f, 8.5f, halo); c.FillCircle(head, 6, halo);
+                    c.Line(t0, t1, halo, 4); c.Line(t1, t2, halo, 4);
+                    c.FillEllipse(body, 5, 7, col);
+                    c.Line(t0, t1, col, 2.4f); c.Line(t1, t2, col, 2.4f);
+                    c.Line(foot + new Vec2(d * 1, -3), foot + new Vec2(d * 2.5f, 0), dark, 1.8f);
+                    c.FillCircle(head, 4.5f, col);
+                    c.FillPolygon(new[] { head + new Vec2(-3.8f, -2), head + new Vec2(-3, -7.5f), head + new Vec2(-0.6f, -3.8f) }, col);
+                    c.FillPolygon(new[] { head + new Vec2(3.8f, -2), head + new Vec2(3, -7.5f), head + new Vec2(0.6f, -3.8f) }, col);
+                    bool blink = (g.Time + a.X * 0.01f) % 4f < 0.18f;
+                    var eye = new Rgba(30, 30, 30);
+                    if (blink) { c.Line(head + new Vec2(d * 0.4f - 1.6f, -0.6f), head + new Vec2(d * 0.4f - 0.2f, -0.6f), eye, 0.7f); c.Line(head + new Vec2(d * 0.4f + 1.2f, -0.6f), head + new Vec2(d * 0.4f + 2.6f, -0.6f), eye, 0.7f); }
+                    else { c.FillCircle(head + new Vec2(d * 0.4f - 0.9f, -0.6f), 0.8f, eye); c.FillCircle(head + new Vec2(d * 0.4f + 1.9f, -0.6f), 0.8f, eye); }
+                }
+                else
+                {
+                    float ph = a.Phase;
+                    var back = foot + new Vec2(-d * 8, -10);
+                    var front = foot + new Vec2(d * 7, -10.5f);
+                    var head = front + new Vec2(d * 4.5f, -4.5f);
+                    Vec2 Leg(Vec2 hip, float phase) => a.Airborne
+                        ? hip + new Vec2(d * (hip == front ? 5 : -5), 8)
+                        : hip + new Vec2(MathF.Sin(phase) * 5 * d, 10 - Math.Max(0, MathF.Cos(phase)) * 2.5f);
+                    var legs = new[] { (back, Leg(back, ph)), (back, Leg(back, ph + 2.6f)), (front, Leg(front, ph + 1.3f)), (front, Leg(front, ph + 3.9f)) };
+                    var tm = back + new Vec2(-d * 5, -6); var tt = back + new Vec2(-d * (3 + MathF.Sin(ph * 0.5f)), -13);
+                    foreach (var (p0, p1) in legs) c.Line(p0, p1, halo, 3.8f);
+                    c.Line(back, front, halo, 6.5f); c.Line(back, tm, halo, 3.8f); c.Line(tm, tt, halo, 3.8f);
+                    c.FillCircle(head, 5.8f, halo);
+                    foreach (var (p0, p1) in legs) c.Line(p0, p1, dark, 1.9f);
+                    c.Line(back, front, col, 4.6f);
+                    c.Line(back, tm, col, 2.2f); c.Line(tm, tt, col, 2.2f);
+                    c.FillCircle(head, 4.3f, col);
+                    c.FillPolygon(new[] { head + new Vec2(-d * 2.5f, -2.5f), head + new Vec2(-d * 2.5f, -7.5f), head + new Vec2(-d * 0.2f, -4) }, col);
+                    c.FillPolygon(new[] { head + new Vec2(d * 1, -3.5f), head + new Vec2(d * 2.5f, -7.5f), head + new Vec2(d * 3.5f, -2.5f) }, col);
+                    c.FillCircle(head + new Vec2(d * 2, -0.5f), 0.8f, new Rgba(30, 30, 30));
+                }
+                break;
+            }
             case AnimalKind.Dog:
             {
                 var col = a.Color;
@@ -858,11 +1335,11 @@ public static class Painter
     {
         float top = g.Ground - f.Y - f.Height - 32;
         // Stack labels when fighters stand close together so they don't overlap.
-        int idx = g.Fighters.IndexOf(f);
-        for (int i = 0; i < idx; i++)
+        int idx = g.Fighters.IndexOf(f), stacked = 0;
+        for (int i = 0; i < idx && stacked < 3; i++)
         {
             var o = g.Fighters[i];
-            if (o.Alive && Math.Abs(o.X - f.X) < 80 && Math.Abs(o.Y - f.Y) < 60) top -= 30;
+            if (o.Alive && Math.Abs(o.X - f.X) < 80 && Math.Abs(o.Y - f.Y) < 60) { top -= 30; stacked++; }
         }
         top = Math.Max(10, top);
         float x = Math.Clamp(f.X, 30, g.Width - 30);

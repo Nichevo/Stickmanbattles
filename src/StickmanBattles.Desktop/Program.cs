@@ -21,7 +21,7 @@ internal static class Program
     };
     private static readonly (string Label, GameMode Mode)[] Modes =
     {
-        ("1 vs 1 (king of the hill)", GameMode.Duel), ("2 vs 2 (teams)", GameMode.Teams), ("Free for all", GameMode.FreeForAll),
+        ("1 vs 1 (king of the hill)", GameMode.Duel), ("Teams", GameMode.Teams), ("Free for all", GameMode.FreeForAll),
     };
 
     private static LayeredOverlay _overlay = null!;
@@ -237,7 +237,8 @@ internal static class Program
         _settings = ns;
         ns.Save(_settingsPath);
         bool layout = old.Arena != ns.Arena || old.StripHeight != ns.StripHeight || Math.Abs(old.Scale - ns.Scale) > 0.001f;
-        bool fresh = old.Mode != ns.Mode || (ns.Mode == GameMode.FreeForAll && old.Fighters != ns.Fighters);
+        bool fresh = old.Mode != ns.Mode || (ns.Mode == GameMode.FreeForAll && old.Fighters != ns.Fighters)
+            || (ns.Mode == GameMode.Teams && old.TeamSize != ns.TeamSize);
         if (fresh) { TrySave(); NewGame(); }
         else _game.ApplySettings(ns);
         if (layout) ApplyLayout();
@@ -487,7 +488,8 @@ internal static class Program
             AppendMenu(sizeMenu, MF_STRING | (Math.Abs(_settings.Scale - Sizes[i].Scale) < 0.01f ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdSizeBase + i), Sizes[i].Label);
         var modeMenu = CreatePopupMenu();
         for (int i = 0; i < Modes.Length; i++)
-            AppendMenu(modeMenu, MF_STRING | (_settings.Mode == Modes[i].Mode ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdModeBase + i), Modes[i].Label);
+            AppendMenu(modeMenu, MF_STRING | (_settings.Mode == Modes[i].Mode ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdModeBase + i),
+                Modes[i].Mode == GameMode.Teams ? $"Teams ({_settings.TeamSize} vs {_settings.TeamSize})" : Modes[i].Label);
 
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdPanel, "Settings, fighters, betting and kings...\tCtrl+Alt+S");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);

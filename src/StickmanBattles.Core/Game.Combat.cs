@@ -22,6 +22,7 @@ public sealed partial class Game
             Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
         }
         MeleeHitAnimals(f, spec);
+        if (f.SiegeSwing) HitFort(f, spec);
     }
 
     // ------------------------------------------------------------------ ranged
@@ -51,6 +52,7 @@ public sealed partial class Game
 
     private void Fire(Fighter f)
     {
+        if (f.SiegeSwing && Forts.Length == 2 && f.Loaded) { FireAtFort(f); return; }
         var t = f.Target;
         if (t == null || !f.Loaded) return;
         var w = f.Weapon;
@@ -106,6 +108,7 @@ public sealed partial class Game
             p.Pos += p.Vel * dt;
             p.Spin += dt * Math.Sign(p.Vel.X) * p.Kind switch { WeaponShape.ThrowingAxe => 15f, WeaponShape.Bomb => 6f, _ => 0f };
             if (p.Special == WeaponSpecial.Burn && _rng.NextDouble() < dt * 40) FlameAt(p.Pos, 1);
+            if (ProjectileHitsFort(p)) { p.Dead = true; continue; }
 
             foreach (var o in Fighters.ToArray())
             {
@@ -135,6 +138,7 @@ public sealed partial class Game
                 }
                 p.Dead = true;
                 if (p.Special == WeaponSpecial.Burn) { FlameAt(new Vec2(p.Pos.X, floor - 2), 8); continue; }
+                if (p.Kind == WeaponShape.Sling) { Dust(p.Pos.X, floor, 0.4f); continue; }
                 Stuck.Add(new StuckProjectile { Pos = new Vec2(p.Pos.X, floor - 1), Angle = MathF.Atan2(p.Vel.Y, p.Vel.X), Life = 5, Kind = p.Kind });
             }
             else if (p.Pos.X < -60 || p.Pos.X > Width + 60 || p.Pos.Y < -400) p.Dead = true;
@@ -381,7 +385,9 @@ public sealed partial class Game
         winner.Record.Kills[loser.Name] = winner.Record.Kills.GetValueOrDefault(loser.Name) + 1;
         loser.Record.KilledBy[winner.Name] = loser.Record.KilledBy.GetValueOrDefault(winner.Name) + 1;
         loser.LastKnockedOutBy = winner.Name;
-        if (winner.LastKnockedOutBy == loser.Name && winner.Record.Rival == loser.Name)
+        bool revenge = winner.LastKnockedOutBy == loser.Name && winner.Record.Rival == loser.Name;
+        OnWin(winner, loser, revenge);
+        if (revenge)
         {
             AddText("REVENGE!", new Vec2(winner.X, Ground - winner.Y - 115), 12, winner.Color, life: 1.4f);
             GainXp(winner, 10);
@@ -411,6 +417,7 @@ public sealed partial class Game
             if (reign.Survived >= 3)
                 AddText($"{reign.KingName}'s reign ends after {reign.Survived}!", new Vec2(Width / 2, Ground - 150), 11, loser.Color, life: 2.5f);
         }
+        Say(winner, SayWhen.Crowned, loser, 0.5f);
         Save.Reigns.Add(new Reign { King = winner.Name, KingName = winner.Shown, Weapon = winner.Loadout.Describe, Started = DateTime.Now, Survived = 1 });
     }
 
@@ -452,6 +459,8 @@ public sealed partial class Game
         f.PendingBlock = 0;
         f.LastCombatTime = Time;
         f.LastHitBy = null;
+        f.SaidHurt = false;
+        f.Raiding = false;
 
         bool right;
         if (Mode == GameMode.Teams && Tournament == null) right = f.Team == 1;

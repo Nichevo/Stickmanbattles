@@ -66,6 +66,10 @@ public sealed class Fighter
     public float InspiredUntil;  // cheered on by the player
     public float BurnUntil;      // on fire
     public float FlinchCooldown;
+    public float SayCooldown;
+    public bool SaidHurt;
+    public bool Raiding;         // off to attack the enemy fort
+    public bool SiegeSwing;      // this attack is aimed at a fort
     public float ThrowVX, ThrowVY;
     public bool HitLanded;
     public bool Loaded = true;

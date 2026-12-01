@@ -22,6 +22,8 @@ public sealed class FighterRecord
     public string Cape { get; set; } = "";
     /// <summary>Wear the best unlocked gear automatically. Turned off when you dress the fighter yourself.</summary>
     public bool AutoGear { get; set; } = true;
+    /// <summary>Personality (see Trait). Picked at random the first time; you can change it.</summary>
+    public string Trait { get; set; } = "";
     /// <summary>Who this fighter has knocked out, and who has knocked it out (by fighter id).</summary>
     public Dictionary<string, int> Kills { get; set; } = new();
     public Dictionary<string, int> KilledBy { get; set; } = new();
@@ -39,7 +41,7 @@ public sealed class FighterRecord
 
     /// <summary>The fighter that has beaten this one most often (at least 3 times).</summary>
     [JsonIgnore]
-    public string? Rival => KilledBy.Where(kv => kv.Value >= 3).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
+    public string? Rival => KilledBy.Where(kv => kv.Value >= (Trait == "Vengeful" ? 2 : 3)).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
 
     public void SetSlot(GearSlot slot, string id)
     {
@@ -86,6 +88,8 @@ public sealed class SaveData
     public Dictionary<string, FighterRecord> Fighters { get; set; } = new();
     public List<Reign> Reigns { get; set; } = new();
     public List<Bet> Bets { get; set; } = new();
+    /// <summary>How far each team (red, blue) has built its fort.</summary>
+    public int[] FortLevels { get; set; } = { 1, 1 };
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
@@ -124,6 +128,19 @@ public sealed class Settings
     // game
     [JsonConverter(typeof(JsonStringEnumConverter))] public GameMode Mode { get; set; } = GameMode.Duel;
     public int Fighters { get; set; } = 4;
+    /// <summary>Fighters per side in team fights (2 vs 2 up to 5 vs 5).</summary>
+    public int TeamSize { get; set; } = 2;
+    /// <summary>Fighters have personalities that change how they fight.</summary>
+    public bool Personalities { get; set; } = true;
+    /// <summary>Speech-bubble taunts and celebrations.</summary>
+    public bool Taunts { get; set; } = true;
+    /// <summary>Team forts, raids, and the king's banner.</summary>
+    public bool Forts { get; set; } = true;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public WeatherSetting Weather { get; set; } = WeatherSetting.Seasons;
+    /// <summary>Night falls on the real clock, and fighters light lanterns.</summary>
+    public bool DayNight { get; set; } = true;
+    /// <summary>Snow settling, autumn leaves, spring flowers, summer fireflies.</summary>
+    public bool SeasonalTouches { get; set; } = true;
     public float Scale { get; set; } = 1.5f;
     public int StripHeight { get; set; } = 200;
     [JsonConverter(typeof(JsonStringEnumConverter))] public ArenaSize Arena { get; set; } = ArenaSize.Strip;

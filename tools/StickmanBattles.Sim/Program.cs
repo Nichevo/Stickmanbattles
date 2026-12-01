@@ -209,12 +209,14 @@ static void Soak(int minutes, string modeName)
     // Everything on: terrain, bosses, tournaments, pets, critters, plus random player pokes.
     var settings = new Settings
     {
-        Mode = Enum.Parse<GameMode>(modeName), Fighters = 5, Terrain = TerrainMode.Generated, Bosses = EventRate.Often, Tournaments = EventRate.Often,
+        Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = EventRate.Often, Tournaments = EventRate.Often,
         SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true,
     };
     var save = new SaveData();
     var g = new Game(1600, 700, settings, save, 11);
     var rng = new Random(3);
+    int speech = 0; var seen = new HashSet<Speech>();
+    long critSum = 0, catSum = 0, dogSum = 0;
     int bosses = 0, tournaments = 0, maxAnimals = 0, dogs = 0, crit = 0, airborne = 0, maxFighters = 0;
     var texts = new Dictionary<string, int>();
     float lastBoss = -1;
@@ -233,13 +235,22 @@ static void Soak(int minutes, string modeName)
         {
             var key = g.Texts[t].Text.Split(' ', ':')[0];
             if (key == "20" && Environment.GetEnvironmentVariable("DBG") == "1") Console.WriteLine("20 at " + g.Time + " " + string.Join(";", g.Fighters.Select(f => $"{f.Shown} {f.Weapon.Name} {f.State} y{f.Y:F0} air{f.Airborne}")) + new System.Diagnostics.StackTrace());
-            if (g.Texts[t].Text.Length < 14 || key is "BOSS" or "TOURNAMENT!") texts[key] = texts.GetValueOrDefault(key) + 1;
+            if (g.Texts[t].Text.Contains("sacked")) key = "SACKED";
+            if (g.Texts[t].Text.Contains(" builds ")) key = "BUILT";
+            if (g.Texts[t].Text.Length < 14 || key is "BOSS" or "TOURNAMENT!" or "RAID!" or "SACKED" or "BUILT") texts[key] = texts.GetValueOrDefault(key) + 1;
+        }
+        if (Environment.GetEnvironmentVariable("RAIDDBG") == "1" && g.RaidTeam >= 0 && i % 60 == 0)
+            Console.WriteLine($"raid t={g.Time:F0} fort hp {g.Forts[1 - g.RaidTeam].Hp:F0}/{g.Forts[1 - g.RaidTeam].MaxHp} x{g.Forts[1 - g.RaidTeam].X:F0} " + string.Join(" | ", g.Fighters.Where(f => f.Raiding).Select(f => $"{f.Shown} {f.Weapon.Name} {f.State} x{f.X:F0} y{f.Y:F0}")));
+        foreach (var sp in g.Speeches) if (seen.Add(sp)) { speech++; if (speech <= 40 && Environment.GetEnvironmentVariable("SAY") == "1") Console.WriteLine($"  say {sp.Who.Shown} ({g.TraitOf(sp.Who)}): {sp.Text}"); }
+        {
         }
         if (g.Boss != null && lastBoss < 0) { bosses++; lastBoss = 1; } else if (g.Boss == null) lastBoss = -1;
         maxAnimals = Math.Max(maxAnimals, g.Animals.Count);
         maxFighters = Math.Max(maxFighters, g.Fighters.Count);
         dogs = Math.Max(dogs, g.Animals.Count(a => a.Kind == AnimalKind.Dog));
         crit = Math.Max(crit, g.Animals.Count(a => a.Kind != AnimalKind.Dog));
+        critSum += g.Animals.Count(a => a.Kind != AnimalKind.Dog); catSum += g.Animals.Count(a => a.Kind == AnimalKind.Cat);
+        dogSum += g.Animals.Count(a => a.Kind == AnimalKind.Dog);
         airborne += g.Fighters.Count(f => f.Airborne);
         foreach (var f in g.Fighters)
             if (float.IsNaN(f.X) || float.IsNaN(f.Y) || f.Y < -1 || f.X < -200 || f.X > g.Width + 200) throw new Exception($"bad fighter {f.Name} {f.X} {f.Y} {f.State}");
@@ -247,6 +258,8 @@ static void Soak(int minutes, string modeName)
     }
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
+    Console.WriteLine($"speech bubbles {speech}, fort levels {string.Join("/", save.FortLevels)}");
+    Console.WriteLine($"on screen on average: critters {critSum / (double)frames:F1} (cats {catSum / (double)frames:F1}), dogs {dogSum / (double)frames:F1}");
     foreach (var r in save.Fighters.Values) Console.WriteLine($"  {r.Shown,-6} Lv{r.Level} W{r.Wins} L{r.Losses} hat={r.Hat} armor={r.Armor} cape={r.Cape} rival={r.Rival} reads={r.Reads.Count} weapons={r.WeaponStats.Count}");
     Console.WriteLine(string.Join(", ", texts.OrderByDescending(kv => kv.Value).Take(400).Select(kv => $"{kv.Key}:{kv.Value}")));
     Console.WriteLine($"longest reign: {save.Reigns.OrderByDescending(r => r.Survived).FirstOrDefault()?.KingName} {save.Reigns.Max(r => (int?)r.Survived)}");
@@ -263,10 +276,12 @@ static void Show(string dir, string modeName, int count, int seed)
     var save = new SaveData();
     var settings = new Settings
     {
-        Mode = Enum.Parse<GameMode>(modeName), Fighters = 4, Terrain = TerrainMode.Generated, Bosses = EventRate.Off, Tournaments = EventRate.Off,
+        Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "4"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "2"), Terrain = TerrainMode.Generated, Bosses = EventRate.Off, Tournaments = EventRate.Off,
         ShowLeaderboard = true, Companions = true, Critters = true,
     };
     var g = new Game(900, float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
+    if (Environment.GetEnvironmentVariable("CLOCK") is { } clock) { var when = DateTime.Parse(clock, CultureInfo.InvariantCulture); g.Clock = () => when; }
+    if (Environment.GetEnvironmentVariable("WEATHER") is { } wx) settings.Weather = Enum.Parse<WeatherSetting>(wx);
     string[] hats = { "viking", "wizard", "tophat", "crown", "pirate", "party", "helmet", "skull" };
     string[] armor = { "plate", "leather", "chain", "gold", "", "plate", "chain", "leather" };
     int i = 0;
@@ -287,6 +302,12 @@ static void Show(string dir, string modeName, int count, int seed)
     float warm = float.Parse(Environment.GetEnvironmentVariable("WARM") ?? "0", CultureInfo.InvariantCulture);
     for (float t = 0; t < warm; t += Dt) g.Update(Dt);
     if (Environment.GetEnvironmentVariable("CRATE") == "1") g.DropWeapon(g.Width / 2);
+    if (Environment.GetEnvironmentVariable("WEAPONS") is { } wl)
+    {
+        var names = wl.Split(',');
+        for (int k = 0; k < g.Fighters.Count && k < names.Length; k++)
+            g.Fighters[k].Loadout = new Loadout(Armory.Weapons.First(x => x.Name == names[k]), null);
+    }
     for (int n = 0; n < count; n++)
     {
         for (float t = 0; t < step; t += Dt) g.Update(Dt);

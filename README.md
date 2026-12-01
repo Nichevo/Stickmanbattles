@@ -7,11 +7,11 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
-![Fighters on ledges](docs/v3-arena.gif)
+![Five against five, with forts, at night in the snow](docs/v31-5v5.gif)
 
 ## Run it
 
-1. Unzip `StickmanBattles-v3-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v3.1-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
 2. The settings window opens the first time. After that, **click the stickman icon in the system tray**
@@ -34,15 +34,17 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
 
 ## The settings window
 
-* **Game:** mode (1 vs 1 king of the hill, 2 vs 2, free for all), number of fighters, game speed, learning,
+* **Game:** mode (1 vs 1 king of the hill, teams from 2 vs 2 up to 5 vs 5, free for all with up to 10), team size, number of fighters, game speed, learning,
   level bonuses, fall damage, sudden death, arena (strip above the taskbar, bottom half, whole screen),
   strip height, fighter size, terrain (flat, random ledges, the tops of your windows, or both), how often bosses
-  and tournaments happen, slow-motion and ragdoll knockouts, war dogs, birds and rabbits. Buttons to summon a
-  boss, start or end a tournament, drop a weapon crate, add a fighter, roll new ledges, and pause.
-* **Display:** names and health bars, damage numbers, the leaderboard (on or off, which corner, with or without
+  and tournaments happen, slow-motion and ragdoll knockouts, war dogs, birds, rabbits and cats, personalities and
+  speech bubbles, and team forts with raids. Buttons to start a raid, summon a boss, start or end a tournament, drop a
+  weapon crate, add a fighter, roll new ledges, and pause.
+* **Display:** weather (follow the seasons, always clear, rain, thunderstorms, snow, or none), night on your PC's
+  clock, seasonal touches, names and health bars, damage numbers, the leaderboard (on or off, which corner, with or without
   kings), frame rate, and whether they react to your mouse and typing.
 * **Sound:** on/off and volume. Sound starts quiet (20%) and Ctrl+Alt+M mutes it any time.
-* **Fighters:** every fighter's record. Rename them, **award any hat, armour or cape**, let them dress
+* **Fighters:** every fighter's record and personality. Rename them, change their personality, **award any hat, armour or cape**, let them dress
   themselves in the best gear they've unlocked, cheer them on, give them a war dog, or wipe what one has learned.
 * **Betting:** you start with 100 points. When a fight starts, bet on who scores the next knockout; the odds
   come from records, levels and current health. You get a point for every knockout you watch, and if you go
@@ -52,9 +54,11 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
 
 ## What's in the fight
 
-* **Weapons:** dagger, sword, longsword, mace, axe, spear, warhammer, whip (very long reach, flimsy), flail
-  (hard to parry, cuts through blocks), crossbow, bow, throwing axes, bombs (lobbed, fizz, then explode),
-  fire staff (sets people on fire) and lightning staff (a scorch mark warns you, then the bolt falls).
+* **Weapons:** dagger, sword, longsword, katana, rapier, scimitar, mace, axe, warhammer, whip (very long reach,
+  flimsy), flail (hard to parry, cuts through blocks), nunchaku (fast, awkward to parry), and polearms: spear,
+  halberd (cuts through blocks), glaive, trident and bo staff. Ranged: crossbow, bow, sling, javelins, throwing axes,
+  bombs (lobbed, fizz, then explode), fire staff (sets people on fire) and lightning staff (a scorch mark warns you,
+  then the bolt falls). Ranged and close-up weapons are balanced to win about half their fights against each other.
 * **Shields:** buckler (best for parrying), round, kite and tower.
 * **Moves:** attack, quick jab, heavy charged blow, leap attack, plunge (leap down from a ledge), kick and shield
   bash (break a guard), block and parry, a quick backstep, and (rarely) a full roll that slips past anything.
@@ -67,8 +71,19 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
   or slaying a boss (horned skull). Armour soaks a little damage; heavy armour slows a bit.
 * **Events:** bosses (a giant everyone teams up against), 8-fighter tournament brackets, sudden death when a fight
   drags on, slow-motion ragdoll knockouts, rivalries and revenge.
-* **Animals:** war dogs that fight beside their owner (and run home if hurt), and birds and rabbits that wander
-  through and scatter when the fighting or your mouse gets close.
+* **Animals:** war dogs that guard their owner, bite, trip people up and interrupt their swings (and run home if
+  hurt). Flocks of birds, rabbits and cats wander through, sit on ledges, and move somewhere quieter when the
+  fighting or your mouse gets close.
+* **Personalities:** every fighter is brave, reckless, cowardly, a show-off, cautious, vengeful, cheerful or grumpy.
+  It changes how they fight a little and what they say in their speech bubbles: taunts, celebrations, cries for
+  help and grudges ("You again!"). Vengeful fighters pick up rivals faster.
+* **Forts and raids (teams):** each team has a fort at its end of the screen that grows from a palisade to a stone
+  wall, a tower and a castle as the team wins. Every minute or so one side raids the other's fort; if they knock it
+  down it loses a level. In 1 vs 1 the king's banner flies at the edge of the screen.
+* **Weather and time:** the weather follows the real season (snow in winter, more rain in spring and autumn,
+  summer thunderstorms) and night falls on your PC's clock, with stars, a moon, and lanterns on every fighter.
+  Snow settles on the ground and ledges, autumn leaves drift by, flowers grow in spring and fireflies come out on
+  summer nights. Rain puts fires out faster; snow slows everyone a little.
 * **Reactions:** a fast mouse makes nearby fighters flinch out of the way. A burst of typing fires them up.
   (Key presses are only counted, never recorded.)
 

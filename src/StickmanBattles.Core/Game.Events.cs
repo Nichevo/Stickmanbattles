@@ -134,7 +134,7 @@ public sealed partial class Game
         if (Tournament != null) return false;
         if (Boss != null) { Fighters.Remove(Boss); Boss = null; }
         var t = new Tournament();
-        foreach (var i in Enumerable.Range(0, Roster.Length).OrderBy(_ => _rng.Next())) t.Seeds.Add(Roster[i].Name);
+        foreach (var i in Enumerable.Range(0, Roster.Length).OrderBy(_ => _rng.Next()).Take(8)) t.Seeds.Add(Roster[i].Name);
         for (int r = 0; r < t.RoundCount; r++) t.Results.Add(new string?[t.MatchesIn(r)]);
         Tournament = t;
         _stash = Fighters.ToList();

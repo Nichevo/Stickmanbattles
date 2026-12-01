@@ -13,7 +13,12 @@ public sealed partial class Game
         ("Red", new Rgba(215, 40, 40), "Rex"), ("Blue", new Rgba(40, 95, 230), "Bjorn"), ("Green", new Rgba(30, 150, 60), "Gus"),
         ("Orange", new Rgba(235, 130, 20), "Ora"), ("Purple", new Rgba(140, 60, 200), "Vex"), ("Teal", new Rgba(20, 150, 150), "Tilly"),
         ("Pink", new Rgba(225, 70, 160), "Pip"), ("Black", new Rgba(35, 35, 35), "Grim"),
+        ("Yellow", new Rgba(230, 190, 20), "Sunny"), ("Brown", new Rgba(130, 85, 45), "Bruno"),
     };
+
+    /// <summary>Roster indexes for each side in team fights, in the order they join as the team size grows.</summary>
+    private static readonly int[][] TeamPicks = { new[] { 0, 3, 6, 8, 9 }, new[] { 1, 5, 4, 7, 2 } };
+    public int TeamSize => Math.Clamp(Settings.TeamSize, 2, 5);
 
     public const float RespawnDelay = 2.6f;
     public const float BaseParryWindow = 0.14f;
@@ -63,6 +68,7 @@ public sealed partial class Game
         {
             Mode = mode, Fighters = ffaCount, Terrain = TerrainMode.None, SlowMotion = false, Ragdolls = true,
             Bosses = EventRate.Off, Tournaments = EventRate.Off, SuddenDeath = false, LevelBonuses = false, FallDamage = true,
+            Companions = false, Critters = false, Weather = WeatherSetting.Off, DayNight = false, Personalities = false, Taunts = false, Forts = false,
         }, save, seed) { }
 
     public Game(float width, float height, int fighterCount, SaveData save, int seed)
@@ -73,16 +79,17 @@ public sealed partial class Game
         Fighters.Clear();
         int[] picks = Mode switch
         {
-            GameMode.Teams => new[] { 0, 3, 1, 5 },          // Red + Orange vs Blue + Teal
+            GameMode.Teams => TeamPicks[0].Take(TeamSize).Concat(TeamPicks[1].Take(TeamSize)).ToArray(), // warm colours vs cool
             GameMode.FreeForAll => Enumerable.Range(0, Math.Clamp(Settings.Fighters, 3, Roster.Length)).ToArray(),
             _ => new[] { 0, 1 },
         };
         for (int i = 0; i < picks.Length; i++)
         {
             var f = CreateFighter(picks[i]);
-            f.Team = Mode switch { GameMode.Teams => i < 2 ? 0 : 1, _ => i };
+            int n = TeamSize;
+            f.Team = Mode switch { GameMode.Teams => i < n ? 0 : 1, _ => i };
             f.X = Mode == GameMode.Teams
-                ? (f.Team == 0 ? Width * (0.15f + 0.12f * i) : Width * (0.85f - 0.12f * (i - 2)))
+                ? (f.Team == 0 ? Width * (0.08f + 0.07f * i) : Width * (0.92f - 0.07f * (i - n)))
                 : Width * (i + 1) / (picks.Length + 1);
             f.Facing = f.X < Width / 2 ? 1 : -1;
             Fighters.Add(f);
@@ -113,6 +120,7 @@ public sealed partial class Game
             Save.Fighters[name] = rec;
         }
         if (string.IsNullOrWhiteSpace(rec.DisplayName)) rec.DisplayName = nick;
+        EnsureTrait(rec);
         // Brains from an older version with fewer moves can't be reused.
         if (rec.Brain.Q.Values.Any(q => q.Length != Brain.ActionCount)) rec.Brain = new BrainData();
         return rec;
@@ -190,6 +198,9 @@ public sealed partial class Game
         UpdateProjectiles(dt);
         UpdateStrikes(dt);
         UpdateEffects(dt);
+        UpdateSpeech(dt);
+        UpdateForts(dt);
+        UpdateWeather(dt);
         UpdateEvents(dt);
     }
 
@@ -202,7 +213,7 @@ public sealed partial class Game
             if (!Enemies(f, o) || !o.Targetable) continue;
             float d = Math.Abs(o.X - f.X) + Math.Abs(o.Y - f.Y) * 1.5f;
             // Prefer a wounded enemy a little (finish them off), and hold a grudge against a rival.
-            d -= (o.MaxHp - o.Hp) * 0.4f + TeamTargetBonus(f, o);
+            d -= (o.MaxHp - o.Hp) * 0.4f + TeamTargetBonus(f, o) + DefendBonus(f, o);
             if (f.Record.Rival == o.Name) d -= 60;
             if (d < bestD) { bestD = d; best = o; }
         }
@@ -216,6 +227,8 @@ public sealed partial class Game
         f.RollCooldown -= dt;
         f.LeapCooldown -= dt;
         f.FlinchCooldown -= dt;
+        f.SayCooldown -= dt;
+        if (!f.SaidHurt && f.Alive && f.Hp < f.MaxHp * 0.35f) OnHurt(f, f.LastHitBy);
         f.FlankCooldown -= dt;
         UpdateStamina(f, dt);
         f.TickDecisions(dt, Learning);
@@ -234,12 +247,15 @@ public sealed partial class Game
 
         if (f.OnFire(Time))
         {
+            if (Raining) f.BurnUntil -= dt; // the rain puts it out twice as fast
             f.Hp -= 2.5f * dt;
             if (_rng.NextDouble() < dt * 20) Flame(f);
             if (f.Hp <= 0) { KnockOutFighter(f, f.LastHitBy); return; }
         }
 
+        var prevTarget = f.Target;
         var t = f.Target = FindTarget(f);
+        if (t != null && t != prevTarget && f.State != FState.Entering) OnNewTarget(f, t);
         if (t != null && f.State is FState.Idle or FState.Block or FState.Windup or FState.Hurt or FState.Victory)
             f.Facing = t.X >= f.X ? 1 : -1;
 
@@ -264,6 +280,7 @@ public sealed partial class Game
 
             case FState.Idle:
                 if (f.Airborne) break; // no decisions mid-jump
+                if (RaidStep(f, t, dt)) break;
                 if (t == null) { f.CurrentAction = FAction.Hold; f.PendingBlock = 0; WanderHome(f); break; }
                 if (f.PendingBlock > 0)
                 {
@@ -365,7 +382,7 @@ public sealed partial class Game
 
     private void Integrate(Fighter f, float dt, bool clamp)
     {
-        f.X += (f.WalkVX + f.KX + (f.Airborne ? f.JumpVX : 0)) * dt;
+        f.X += (f.WalkVX * WeatherWalkMul + f.KX + (f.Airborne ? f.JumpVX : 0)) * dt;
         f.KX *= MathF.Exp(-7f * dt);
         if (clamp)
         {
@@ -530,7 +547,7 @@ public sealed partial class Game
                 if (!f.Weapon.Ranged && f.Reach > oppReach + 15)
                     want = Math.Min(f.Reach * 0.95f, oppReach + 15); // stay just outside their reach
                 // Melee fighters sprint at an archer who is reloading.
-                float sprint = t.Weapon.Ranged && !f.Weapon.Ranged ? (t.Loaded ? 1.2f : 1.5f) : 1f;
+                float sprint = t.Weapon.Ranged && !f.Weapon.Ranged ? (t.Loaded ? 1.3f : 1.5f) : 1f;
                 if (d > want) f.WalkVX = f.Facing * f.WalkSpeed * sprint;
                 else f.DecisionTimer = Math.Min(f.DecisionTimer, 0.05f);
                 break;
@@ -540,7 +557,7 @@ public sealed partial class Game
             case FAction.Retreat:
                 // Archers back off at full speed (and climb onto ledges to get away); melee fighters step back more carefully.
                 if (f.Weapon.Ranged && TryEscapeUp(f, t)) break;
-                f.WalkVX = -f.Facing * f.WalkSpeed * (f.Weapon.Ranged ? 0.8f : 0.75f);
+                f.WalkVX = -f.Facing * f.WalkSpeed * (f.Weapon.Ranged ? 0.72f : 0.75f);
                 break;
         }
     }
@@ -705,6 +722,7 @@ public sealed partial class Game
             bias[(int)FAction.Retreat] -= b; bias[(int)FAction.Hold] -= b * 0.5;
         }
         if (threat == 0) bias[(int)FAction.Block] -= b * 0.5;
+        TraitBias(f, t, bias, ranged);
         if (f.Record.Rival == t.Name) { bias[(int)FAction.Attack] += 0.15; bias[(int)FAction.Heavy] += 0.15; bias[(int)FAction.Advance] += 0.1; }
         if (!sameLevel && !ranged) bias[(int)FAction.Advance] += 0.5;
         if (plunge) bias[(int)FAction.Leap] += 0.6;
@@ -795,6 +813,7 @@ public sealed partial class Game
         f.Attack = kind;
         f.HitLanded = false;
         f.Feinting = false;
+        f.SiegeSwing = false;
         bool shot = f.Weapon.Ranged && kind is not (AttackKind.Kick or AttackKind.Bash);
         f.Stamina = Math.Max(0, f.Stamina - (shot ? 5 : StaminaCost(kind)));
         if (f.Exhausted) windupMul *= 1.3f;
