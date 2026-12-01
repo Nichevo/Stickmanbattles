@@ -24,6 +24,18 @@ public sealed class FighterRecord
     public bool AutoGear { get; set; } = true;
     /// <summary>Personality (see Trait). Picked at random the first time; you can change it.</summary>
     public string Trait { get; set; } = "";
+    /// <summary>Fighting style (see FightStyle). Picked at random the first time; you can change it.</summary>
+    public string Style { get; set; } = "";
+    /// <summary>Drawn as a robot.</summary>
+    public bool Robot { get; set; }
+    public bool RobotRolled { get; set; }
+    /// <summary>Dynasty: which generation this is (1 = the founder), the family name, and the ancestors' careers.</summary>
+    public int Generation { get; set; } = 1;
+    public string Family { get; set; } = "";
+    public List<string> Ancestors { get; set; } = new();
+    public int FamilyWins { get; set; }
+    public int RetireAt { get; set; }
+    public int GenStartFights { get; set; }
     /// <summary>Who this fighter has knocked out, and who has knocked it out (by fighter id).</summary>
     public Dictionary<string, int> Kills { get; set; } = new();
     public Dictionary<string, int> KilledBy { get; set; } = new();
@@ -90,6 +102,16 @@ public sealed class SaveData
     public List<Bet> Bets { get; set; } = new();
     /// <summary>How far each team (red, blue) has built its fort.</summary>
     public int[] FortLevels { get; set; } = { 1, 1 };
+    /// <summary>Houses in each team's village (grow once the fort is a castle; burned when a fort is sacked).</summary>
+    public int[] VillageHouses { get; set; } = { 0, 0 };
+    /// <summary>Today's challenge (see Game.Challenges).</summary>
+    public string ChallengeDay { get; set; } = "";
+    public string ChallengeKind { get; set; } = "";
+    public string ChallengeArg { get; set; } = "";
+    public int ChallengeGoal { get; set; }
+    public int ChallengeProgress { get; set; }
+    public bool ChallengeDone { get; set; }
+    public int ChallengesCompleted { get; set; }
 
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
@@ -141,6 +163,36 @@ public sealed class Settings
     public bool DayNight { get; set; } = true;
     /// <summary>Snow settling, autumn leaves, spring flowers, summer fireflies.</summary>
     public bool SeasonalTouches { get; set; } = true;
+    /// <summary>The announcer box that calls the action.</summary>
+    public bool Commentator { get; set; } = true;
+    /// <summary>Treasure chests float down now and then.</summary>
+    public bool LootChests { get; set; } = true;
+    /// <summary>Healers heal and necromancers raise skeletons.</summary>
+    public bool Magic { get; set; } = true;
+    /// <summary>Raiders roll out catapults, ballistas and battering rams.</summary>
+    public bool SiegeWeapons { get; set; } = true;
+    /// <summary>Bombs blast holes in ledges; teams build barricades and fighters build ladders.</summary>
+    public bool Building { get; set; } = true;
+    /// <summary>Fighters have their own fighting styles (stance, swings and habits).</summary>
+    public bool FightingStyles { get; set; } = true;
+    /// <summary>Plasma blades, laser guns, robots and drones.</summary>
+    public bool SciFi { get; set; } = true;
+    /// <summary>Some fighters ride in on horses; lances joust.</summary>
+    public bool Mounts { get; set; } = true;
+    /// <summary>Old fighters retire and their heirs take over, keeping the family's gear and grudges.</summary>
+    public bool Dynasties { get; set; } = true;
+    /// <summary>What a left click does in interact mode: Grab (and drop crates), Smite, Heal or Food.</summary>
+    public HandTool Hand { get; set; } = HandTool.Grab;
+    /// <summary>Taskbar events: now and then they raid the Start button, and they react to your laptop's charger.</summary>
+    public bool TaskbarEvents { get; set; } = true;
+    /// <summary>A new challenge every day; finishing it earns betting points.</summary>
+    public bool DailyChallenges { get; set; } = true;
+    /// <summary>Winning teams build a little village behind their castle.</summary>
+    public bool Villages { get; set; } = true;
+    /// <summary>Now and then a flying saucer lands and its crew invades.</summary>
+    public bool Aliens { get; set; } = true;
+    /// <summary>How often a giant or a dragon turns up.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate WorldEvents { get; set; } = EventRate.Rare;
     public float Scale { get; set; } = 1.5f;
     public int StripHeight { get; set; } = 200;
     [JsonConverter(typeof(JsonStringEnumConverter))] public ArenaSize Arena { get; set; } = ArenaSize.Strip;

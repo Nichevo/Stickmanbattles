@@ -11,9 +11,9 @@ namespace StickmanBattles.Desktop;
 internal static class Program
 {
     private const uint TrayMessage = WM_APP + 1;
-    private const int HotkeyPause = 1, HotkeyQuit = 2, HotkeyHide = 3, HotkeyInteract = 4, HotkeyMute = 5, HotkeyLeaderboard = 6, HotkeyPanel = 7;
+    private const int HotkeyPause = 1, HotkeyQuit = 2, HotkeyHide = 3, HotkeyInteract = 4, HotkeyMute = 5, HotkeyLeaderboard = 6, HotkeyPanel = 7, HotkeyHand = 8;
     private const int CmdPause = 1, CmdHide = 2, CmdAddFighter = 3, CmdPanel = 4, CmdMute = 5, CmdLeaderboard = 6, CmdQuit = 7,
-        CmdInteract = 8, CmdDropWeapon = 9, CmdBoss = 10, CmdTournament = 11, CmdSizeBase = 100, CmdModeBase = 200;
+        CmdInteract = 8, CmdDropWeapon = 9, CmdBoss = 10, CmdTournament = 11, CmdSizeBase = 100, CmdModeBase = 200, CmdHandBase = 300;
 
     private static readonly (string Label, float Scale)[] Sizes =
     {
@@ -103,6 +103,7 @@ internal static class Program
         RegisterHotKey(_overlay.Handle, HotkeyMute, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M');
         RegisterHotKey(_overlay.Handle, HotkeyLeaderboard, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
         RegisterHotKey(_overlay.Handle, HotkeyPanel, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
+        RegisterHotKey(_overlay.Handle, HotkeyHand, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G');
         AddTrayIcon();
         _snapshot = Snapshots.Build(_game, _settings, _save, _paused, !_settings.SoundOn, _renames);
         if (_firstRun) OpenPanel();
@@ -130,6 +131,11 @@ internal static class Program
                 double now = _clock.Elapsed.TotalSeconds;
                 double frame = Math.Min(0.1, now - last);
                 last = now;
+                if (now - _lastTaskbarPoll > 10)
+                {
+                    _lastTaskbarPoll = now;
+                    PollTaskbar();
+                }
 
                 if (!_paused)
                 {
@@ -182,7 +188,14 @@ internal static class Program
             {
                 // Almost invisible backing so the arena catches the mouse while interact mode is on.
                 _canvas.FillRect(0, 0, _game.Width, _game.Height, new Rgba(0, 0, 0, 2));
-                _canvas.Text("Interact mode: drag a fighter to throw it · right-click to cheer one on · click empty space to drop a weapon · Ctrl+Alt+I to stop",
+                string tool = _settings.Hand switch
+                {
+                    HandTool.Smite => "SMITE: click to call down lightning",
+                    HandTool.Heal => "HEAL: click a fighter to mend it",
+                    HandTool.Food => "FOOD: click to drop a snack",
+                    _ => "drag a fighter to throw it · click empty space to drop a weapon",
+                };
+                _canvas.Text($"Interact mode: {tool} · right-click to cheer one on · Ctrl+Alt+G changes the hand · Ctrl+Alt+I to stop",
                     new Vec2(_game.Width / 2, 6), 8.5f, new Rgba(200, 120, 0), true);
             }
             Painter.Draw(_game, _canvas, _settings.ShowHud);
@@ -231,6 +244,29 @@ internal static class Program
     }
 
     /// <summary>Settings changed in the settings window (game thread).</summary>
+    private static double _lastTaskbarPoll = -100;
+
+    /// <summary>Where the Start button is (for the Start button raid) and the battery state, every 10 seconds.</summary>
+    private static void PollTaskbar()
+    {
+        try
+        {
+            var (ax, _, _, _) = ArenaRect();
+            if (Taskbar.StartButtonScreenX(_dpiScale) is { } sx)
+                _game.StartButtonX = Math.Clamp((sx - ax) / _uiScale, 20, _game.Width - 20);
+            var (charging, percent, hasBattery) = Taskbar.Power();
+            _game.PowerChanged(charging, percent, hasBattery);
+        }
+        catch { }
+    }
+
+    private static void SetHand(HandTool t)
+    {
+        var s = _settings.Clone();
+        s.Hand = t;
+        ApplySettings(s);
+    }
+
     private static void ApplySettings(Settings ns)
     {
         var old = _settings;
@@ -342,6 +378,15 @@ internal static class Program
         double now = _clock.Elapsed.TotalSeconds;
         switch (msg)
         {
+            case WM_LBUTTONDOWN when _settings.Hand == HandTool.Smite:
+                _game.Smite(p);
+                break;
+            case WM_LBUTTONDOWN when _settings.Hand == HandTool.Heal:
+                if (_game.FighterAt(p) is { } hf) _game.Bless(hf);
+                break;
+            case WM_LBUTTONDOWN when _settings.Hand == HandTool.Food:
+                _game.DropFood(p.X);
+                break;
             case WM_LBUTTONDOWN:
                 var f = _game.FighterAt(p);
                 if (f != null)
@@ -398,6 +443,7 @@ internal static class Program
                     case HotkeyMute: ToggleMute(); break;
                     case HotkeyLeaderboard: ToggleLeaderboard(); break;
                     case HotkeyPanel: OpenPanel(); break;
+                    case HotkeyHand: SetHand((HandTool)(((int)_settings.Hand + 1) % 4)); if (!_interactive) SetInteractive(true); break;
                 }
                 return IntPtr.Zero;
 
@@ -494,6 +540,10 @@ internal static class Program
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdPanel, "Settings, fighters, betting and kings...\tCtrl+Alt+S");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_STRING | (_interactive ? MF_CHECKED : 0), (UIntPtr)CmdInteract, "Interact (grab, throw, cheer)\tCtrl+Alt+I");
+        var handMenu = CreatePopupMenu();
+        foreach (var t in Enum.GetValues<HandTool>())
+            AppendMenu(handMenu, MF_STRING | (_settings.Hand == t ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdHandBase + (int)t), Game.Describe(t));
+        AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)handMenu.ToInt64(), "God hand (what a click does)\tCtrl+Alt+G");
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdDropWeapon, "Drop a weapon crate");
         AppendMenu(menu, MF_STRING | (_game.Boss != null || _game.Tournament != null ? MF_GRAYED : 0), (UIntPtr)CmdBoss, "Summon a boss");
         AppendMenu(menu, MF_STRING | (_game.Tournament != null ? MF_GRAYED : 0), (UIntPtr)CmdTournament, "Start a tournament");
@@ -519,6 +569,12 @@ internal static class Program
             var s = _settings.Clone();
             s.Scale = Sizes[cmd - CmdSizeBase].Scale;
             ApplySettings(s);
+            return;
+        }
+        if (cmd >= CmdHandBase && cmd < CmdHandBase + 4)
+        {
+            SetHand((HandTool)(cmd - CmdHandBase));
+            if (!_interactive) SetInteractive(true);
             return;
         }
         if (cmd >= CmdModeBase && cmd < CmdModeBase + Modes.Length)

@@ -1,10 +1,11 @@
 namespace StickmanBattles.Core;
 
 public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer, Crossbow, Bow, Whip, Flail, ThrowingAxe, Bomb, FireStaff, LightningStaff,
-    Katana, Rapier, Scimitar, Halberd, Glaive, Nunchaku, BoStaff, Trident, Javelin, Sling }
+    Katana, Rapier, Scimitar, Halberd, Glaive, Nunchaku, BoStaff, Trident, Javelin, Sling, HealStaff, NecroStaff,
+    PlasmaBlade, PlasmaStaff, LaserPistol, LaserRifle }
 
 /// <summary>Extra behaviour for some weapons.</summary>
-public enum WeaponSpecial { None, Explode, Burn, Lightning }
+public enum WeaponSpecial { None, Explode, Burn, Lightning, Heal, Necro }
 public enum ShieldShape { Buckler, Round, Kite, Tower }
 
 /// <summary>
@@ -21,10 +22,13 @@ public sealed record WeaponDef(
     bool Ranged = false, float ProjectileSpeed = 0f, float ReloadTime = 0f, float ProjectileGravity = 0f,
     WeaponSpecial Special = WeaponSpecial.None, float ParryMul = 1f)
 {
-    public bool Magic => Shape is WeaponShape.FireStaff or WeaponShape.LightningStaff;
+    public bool Magic => Shape is WeaponShape.FireStaff or WeaponShape.LightningStaff or WeaponShape.HealStaff or WeaponShape.NecroStaff;
     public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling;
     public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident;
     /// <summary>Long-hafted weapons held with both hands apart.</summary>
+    /// <summary>The sci-fi set: glowing blades and laser guns (can be switched off).</summary>
+    public bool SciFi => Shape is WeaponShape.PlasmaBlade or WeaponShape.PlasmaStaff or WeaponShape.LaserPistol or WeaponShape.LaserRifle;
+    public bool Laser => Shape is WeaponShape.LaserPistol or WeaponShape.LaserRifle;
     public bool Polearm => Shape is WeaponShape.Spear or WeaponShape.Halberd or WeaponShape.Glaive or WeaponShape.Trident or WeaponShape.BoStaff;
 }
 
@@ -82,6 +86,19 @@ public static class Armory
             Ranged: true, ProjectileSpeed: 520, ReloadTime: 1.8f, ProjectileGravity: 300),
         new("Sling",      WeaponShape.Sling,      40, 10,  0.32f, 0.05f, 0.18f,  90, 1.05f, false, 0.20f,
             Ranged: true, ProjectileSpeed: 540, ReloadTime: 1.0f, ProjectileGravity: 220),
+        // Magic schools. Healers mend their friends (or themselves) and otherwise throw bolts of light;
+        // necromancers raise skeletons to fight for them.
+        new("Healing staff", WeaponShape.HealStaff, 40, 12, 0.34f, 0.05f, 0.20f, 80, 1.00f, true, 0.35f,
+            Ranged: true, ProjectileSpeed: 400, ReloadTime: 1.4f, ProjectileGravity: 0, Special: WeaponSpecial.Heal),
+        new("Necromancer's staff", WeaponShape.NecroStaff, 40, 11, 0.36f, 0.05f, 0.22f, 80, 1.00f, true, 0.30f,
+            Ranged: true, ProjectileSpeed: 380, ReloadTime: 1.5f, ProjectileGravity: 0, Special: WeaponSpecial.Necro),
+        // Sci-fi set. A plasma blade bats laser bolts and arrows straight back when it blocks them.
+        new("Plasma blade", WeaponShape.PlasmaBlade, 62, 12, 0.25f, 0.10f, 0.26f, 100, 1.08f, false, 0.55f, 0.25f),
+        new("Twin plasma staff", WeaponShape.PlasmaStaff, 70, 10, 0.20f, 0.10f, 0.22f, 130, 1.05f, true, 0.60f, 0.15f),
+        new("Laser pistol", WeaponShape.LaserPistol, 40, 9, 0.22f, 0.04f, 0.16f, 50, 1.05f, true, 0.20f,
+            Ranged: true, ProjectileSpeed: 1050, ReloadTime: 0.9f, ProjectileGravity: 0),
+        new("Laser rifle", WeaponShape.LaserRifle, 40, 17, 0.34f, 0.05f, 0.20f, 90, 0.95f, true, 0.20f,
+            Ranged: true, ProjectileSpeed: 1250, ReloadTime: 1.9f, ProjectileGravity: 0),
     };
 
     public static readonly List<ShieldDef> Shields = new()
@@ -95,11 +112,12 @@ public static class Armory
     public const float ShieldChance = 0.6f;
 
     /// <summary>Random loadout, with a different weapon from the previous one when possible.</summary>
-    public static Loadout RandomLoadout(Random rng, Loadout? previous)
+    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true)
     {
         for (int i = 0; i < 20; i++)
         {
             var w = Weapons[rng.Next(Weapons.Count)];
+            if (w.SciFi && !sciFi) continue;
             if (previous is not null && previous.Weapon == w && Weapons.Count > 1) continue;
             ShieldDef? s = null;
             if (!w.TwoHanded && rng.NextDouble() < ShieldChance) s = Shields[rng.Next(Shields.Count)];

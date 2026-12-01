@@ -155,7 +155,10 @@ public sealed partial class Game
         {
             if (p.Taken || p.Life < 3) continue;
             float h = Ground - p.Pos.Y - 7;
-            if (Math.Abs(h - f.FloorY) > 20 || Math.Abs(p.Pos.X - f.X) > 260) continue;
+            if (Math.Abs(h - f.FloorY) > 20 || Math.Abs(p.Pos.X - f.X) > (p.Chest ? 700 : 260)) continue;
+            if (p.Chest && p.VY == 0 && p.Pos.Y > 0) { f.WantPickup = p; AddText("treasure!", new Vec2(f.X, Ground - f.Y - f.Height - 18), 8, f.Color); return; }
+            if (p.Food) { if (f.Hp < f.MaxHp * 0.75f && p.VY == 0 && Math.Abs(p.Pos.X - f.X) < 400) { f.WantPickup = p; return; } continue; }
+            if (p.Chest) continue;
             // Don't run past the enemy to get it.
             if (t != null && Math.Sign(p.Pos.X - f.X) == Math.Sign(t.X - f.X) && Math.Abs(t.X - f.X) < Math.Abs(p.Pos.X - f.X)) continue;
             float gain = LoadoutValue(f, p.Loadout) - mine;
@@ -178,6 +181,7 @@ public sealed partial class Game
 
     private void DropLoadout(Fighter loser)
     {
+        if (loser.Alien is { } ak && NaturalWeapon(ak)) return;   // you can't pick up jaws
         if (!loser.IsBoss && _rng.NextDouble() > 0.35) return;
         Pickups.Add(new Pickup
         {

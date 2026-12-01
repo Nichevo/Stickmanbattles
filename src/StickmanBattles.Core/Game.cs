@@ -42,6 +42,7 @@ public sealed partial class Game
     public readonly List<Strike> Strikes = new();
     public readonly List<StuckProjectile> Stuck = new();
     public readonly List<Particle> Particles = new();
+    public readonly List<Particle> Rings = new();   // impact shockwaves (Size = final radius)
     public readonly List<FloatingText> Texts = new();
     public readonly List<Pickup> Pickups = new();
 
@@ -68,7 +69,7 @@ public sealed partial class Game
         {
             Mode = mode, Fighters = ffaCount, Terrain = TerrainMode.None, SlowMotion = false, Ragdolls = true,
             Bosses = EventRate.Off, Tournaments = EventRate.Off, SuddenDeath = false, LevelBonuses = false, FallDamage = true,
-            Companions = false, Critters = false, Weather = WeatherSetting.Off, DayNight = false, Personalities = false, Taunts = false, Forts = false,
+            Companions = false, Critters = false, LootChests = false, Building = false, WorldEvents = EventRate.Off, Weather = WeatherSetting.Off, DayNight = false, Personalities = false, Taunts = false, Forts = false, Aliens = false, Mounts = false, Dynasties = false, TaskbarEvents = false, DailyChallenges = false, Villages = false,
         }, save, seed) { }
 
     public Game(float width, float height, int fighterCount, SaveData save, int seed)
@@ -121,6 +122,7 @@ public sealed partial class Game
         }
         if (string.IsNullOrWhiteSpace(rec.DisplayName)) rec.DisplayName = nick;
         EnsureTrait(rec);
+        EnsureStyle(rec);
         // Brains from an older version with fewer moves can't be reused.
         if (rec.Brain.Q.Values.Any(q => q.Length != Brain.ActionCount)) rec.Brain = new BrainData();
         return rec;
@@ -131,7 +133,7 @@ public sealed partial class Game
         var rec = RecordFor(rosterIndex);
         GearCatalog.UnlockForLevel(rec);
         var brain = new Brain(rec.Brain, new Random(_rng.Next()));
-        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null))
+        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null, Settings.SciFi))
         {
             LevelBonuses = Settings.LevelBonuses,
         };
@@ -164,6 +166,7 @@ public sealed partial class Game
         if (a == b) return false;
         if (a.IsBoss || b.IsBoss) return a.IsBoss != b.IsBoss;
         if (Boss != null && Boss.Alive) return false; // everyone teams up against the boss
+        if (Truce || InvasionOn) return false;   // everyone together against the invaders
         return a.Team != b.Team;
     }
 
@@ -192,7 +195,8 @@ public sealed partial class Game
         float dt = realDt * TimeScale;
         Time += dt;
 
-        foreach (var f in Fighters.ToArray()) UpdateFighter(f, dt);
+        foreach (var f in Fighters.ToArray())
+            if (f.IsBoss && f.BossKind == BossKind.Dragon) UpdateDragon(f, dt); else { UpdateFighter(f, dt); RecordTrail(f); }
         Separate();
         UpdatePickups(dt);
         UpdateProjectiles(dt);
@@ -201,6 +205,12 @@ public sealed partial class Game
         UpdateSpeech(dt);
         UpdateForts(dt);
         UpdateWeather(dt);
+        UpdateLoot(dt);
+        UpdateMonsters(dt);
+        UpdateBuilding(dt);
+        UpdateChallenge(dt);
+        UpdateTaskbar(dt);
+        UpdateCommentary(dt);
         UpdateEvents(dt);
     }
 
@@ -222,6 +232,7 @@ public sealed partial class Game
 
     private void UpdateFighter(Fighter f, float dt)
     {
+        if (f.HitStop > 0 && f.State != FState.Dead) { f.HitStop -= dt; return; }
         f.StateTime += dt;
         f.DodgeCooldown -= dt;
         f.RollCooldown -= dt;
@@ -280,6 +291,7 @@ public sealed partial class Game
 
             case FState.Idle:
                 if (f.Airborne) break; // no decisions mid-jump
+                if (StartRaidStep(f, dt)) break;
                 if (RaidStep(f, t, dt)) break;
                 if (t == null) { f.CurrentAction = FAction.Hold; f.PendingBlock = 0; WanderHome(f); break; }
                 if (f.PendingBlock > 0)
@@ -382,7 +394,9 @@ public sealed partial class Game
 
     private void Integrate(Fighter f, float dt, bool clamp)
     {
+        float oldX = f.X;
         f.X += (f.WalkVX * WeatherWalkMul + f.KX + (f.Airborne ? f.JumpVX : 0)) * dt;
+        BlockByBarricades(f, oldX);
         f.KX *= MathF.Exp(-7f * dt);
         if (clamp)
         {
@@ -406,7 +420,8 @@ public sealed partial class Game
                 f.Airborne = false;
                 f.JumpVX = 0;
                 f.VY = 0;
-                Land(f, landingSpeed);
+                Land(f, f.Climbing ? 0 : landingSpeed);
+                f.Climbing = false;
             }
             return;
         }
@@ -505,6 +520,7 @@ public sealed partial class Game
         if (cur == dst) return false;
         int next = Navigator.NextHop(Platforms, cur, dst);
         var c = Platforms[cur];
+        if (next < 0 && TryLadder(f, Platforms[cur], Platforms[dst])) return true;
         if (next < 0)
         {
             // Can't get there: wait below them.
@@ -645,7 +661,7 @@ public sealed partial class Game
             if (Math.Abs(dx) < 220 && (Math.Sign(p.Vel.X) == Math.Sign(dx) || (p.Fuse >= 0 && Math.Abs(dx) < 80))) { threat = 3; break; }
         }
         foreach (var s in Strikes)
-            if (!s.Fired && Enemies(s.Owner, f) && Math.Abs(s.X - f.X) < 40) { threat = 3; break; }
+            if (!s.Fired && (s.God || Enemies(s.Owner, f)) && Math.Abs(s.X - f.X) < 40) { threat = 3; break; }
         if (threat == 0)
         {
             var spec = t.Spec(t.Attack);
@@ -723,6 +739,7 @@ public sealed partial class Game
         }
         if (threat == 0) bias[(int)FAction.Block] -= b * 0.5;
         TraitBias(f, t, bias, ranged);
+        StyleBias(f, bias, ranged);
         if (f.Record.Rival == t.Name) { bias[(int)FAction.Attack] += 0.15; bias[(int)FAction.Heavy] += 0.15; bias[(int)FAction.Advance] += 0.1; }
         if (!sameLevel && !ranged) bias[(int)FAction.Advance] += 0.5;
         if (plunge) bias[(int)FAction.Leap] += 0.6;
@@ -814,6 +831,7 @@ public sealed partial class Game
         f.HitLanded = false;
         f.Feinting = false;
         f.SiegeSwing = false;
+        f.SwingVariant = PickSwing(f, kind);
         bool shot = f.Weapon.Ranged && kind is not (AttackKind.Kick or AttackKind.Bash);
         f.Stamina = Math.Max(0, f.Stamina - (shot ? 5 : StaminaCost(kind)));
         if (f.Exhausted) windupMul *= 1.3f;
@@ -849,6 +867,7 @@ public sealed partial class Game
         bool shot = f.Weapon.Ranged && f.Attack is not (AttackKind.Kick or AttackKind.Bash);
         if (shot) { Fire(f); return; }
         if (f.Attack is AttackKind.Normal or AttackKind.Heavy) f.KX += f.Facing * 110; // step into the swing
+        if (f.BossKind == BossKind.Giant && f.IsBoss && (f.Attack == AttackKind.Heavy || _rng.NextDouble() < 0.35)) GiantStomp(f);
         else if (f.Attack == AttackKind.Bash) f.KX += f.Facing * 160;
         Emit(f.Attack == AttackKind.Kick ? SoundKind.Kick : SoundKind.Swing, f.Attack == AttackKind.Heavy ? 0.8f : 0.45f, f.X);
     }
@@ -859,7 +878,7 @@ public sealed partial class Game
         if (t == null || !f.HitLanded || f.Weapon.Ranged || f.Combo >= 2) return false;
         if (f.Attack is not (AttackKind.Normal or AttackKind.Quick or AttackKind.Leap)) return false;
         if (t.State is not (FState.Hurt or FState.Stunned) || Math.Abs(t.X - f.X) > f.Reach * 1.1f) return false;
-        if (_rng.NextDouble() > 0.3 + 0.4 * f.Skill) return false;
+        if (_rng.NextDouble() > 0.3 + 0.4 * f.Skill + (StyleOf(f) == FightStyle.Brawler ? 0.2 : 0)) return false;
         f.Combo++;
         StartAttack(f, f.Combo == 2 && _rng.NextDouble() < 0.5 ? AttackKind.Heavy : AttackKind.Quick, 0.7f);
         if (f.Combo == 2) AddText("combo!", new Vec2(f.X, Ground - f.Y - 100), 9, f.Color);

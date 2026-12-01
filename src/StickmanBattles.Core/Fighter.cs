@@ -33,6 +33,13 @@ public sealed class Fighter
     /// <summary>Body size multiplier (bosses are big).</summary>
     public float Size = 1f;
     public bool IsBoss;
+    public BossKind BossKind;
+    public AlienKind? Alien;     // an invader (see Game.Aliens)
+    // Dragon flight.
+    public int DragonPhase;
+    public float DragonTimer;
+    public bool Breathing;
+    public readonly HashSet<Fighter> DragonHit = new();
     public float BossHp;
     public bool LevelBonuses = true;
 
@@ -70,6 +77,10 @@ public sealed class Fighter
     public bool SaidHurt;
     public bool Raiding;         // off to attack the enemy fort
     public bool SiegeSwing;      // this attack is aimed at a fort
+    public bool Climbing;
+    public int SwingVariant;     // which way this attack swings (see Game.PickSwing)
+    public float HitStop;        // a tiny freeze when a blow lands, so hits feel solid
+    public readonly List<Vec2> Trail = new();   // recent weapon-tip positions for the swoosh
     public float ThrowVX, ThrowVY;
     public bool HitLanded;
     public bool Loaded = true;
@@ -116,7 +127,10 @@ public sealed class Fighter
     public GearDef? CapeGear => GearCatalog.Get(Record.Cape);
     public float ArmorValue => IsBoss ? 0.15f : (HatGear?.Armor ?? 0) + (ArmorGear?.Armor ?? 0);
 
-    public float Height => 80 * Size;
+    public float Height => (Horse != null ? 94 : 80) * Size;
+    /// <summary>The horse it is riding, if any (just its colour: the horse goes where the rider goes).</summary>
+    public Rgba? Horse;
+    public const float SaddleHeight = 14;
 
     public AttackSpec Spec(AttackKind kind)
     {
@@ -136,7 +150,9 @@ public sealed class Fighter
     public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size;
 
     public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f)
-        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f);
+        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? 1.45f : 1f) * (Sleepy ? 0.85f : 1f);
+    /// <summary>Set by the game when the laptop battery is nearly flat.</summary>
+    public bool Sleepy;
 
     public void SetState(FState s, float dur = 0)
     {

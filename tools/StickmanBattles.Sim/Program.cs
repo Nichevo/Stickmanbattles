@@ -180,8 +180,10 @@ static void Matrix(int duels)
     Console.Write("row vs col win%  ");
     foreach (var w in ws) Console.Write($"{w.Name[..Math.Min(5, w.Name.Length)],6}");
     Console.WriteLine("   avg   len");
+    var only = Environment.GetEnvironmentVariable("ONLY")?.Split(',');
     for (int i = 0; i < ws.Count; i++)
     {
+        if (only != null && !only.Contains(ws[i].Name)) continue;
         Console.Write($"{ws[i].Name,-16} ");
         double tot = 0; float len = 0; int n = 0;
         for (int j = 0; j < ws.Count; j++)
@@ -210,7 +212,7 @@ static void Soak(int minutes, string modeName)
     var settings = new Settings
     {
         Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = EventRate.Often, Tournaments = EventRate.Often,
-        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true,
+        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, WorldEvents = EventRate.Often,
     };
     var save = new SaveData();
     var g = new Game(1600, 700, settings, save, 11);
@@ -293,11 +295,28 @@ static void Show(string dir, string modeName, int count, int seed)
         GearCatalog.Award(r, i % 2 == 0 ? "cape" : "royal");
         i++;
     }
-    var weapons = new[] { "Whip", "Flail", "Fire staff", "Lightning staff", "Bombs", "Throwing axes" };
+    var weapons = Environment.GetEnvironmentVariable("WEAPONS")?.Split(',') ?? new[] { "Whip", "Flail", "Fire staff", "Lightning staff", "Bombs", "Throwing axes" };
+    if (Environment.GetEnvironmentVariable("STYLES")?.Split(',') is { } styles)
+        for (int k = 0; k < g.Fighters.Count; k++) g.Fighters[k].Record.Style = styles[k % styles.Length];
     for (int k = 0; k < g.Fighters.Count; k++)
         g.Fighters[k].Loadout = new Loadout(Armory.Weapons.First(w => w.Name == weapons[(k + seed) % weapons.Length]), null);
     g.GivePet(g.Fighters[0]);
     if (Environment.GetEnvironmentVariable("BOSS") == "1") g.SummonBoss();
+    if (Environment.GetEnvironmentVariable("BOSS") == "giant") g.SummonGiant();
+    if (Environment.GetEnvironmentVariable("BOSS") == "dragon") g.SummonDragon();
+    if (Environment.GetEnvironmentVariable("BOSS") == "robot") g.SummonRobot();
+    if (Environment.GetEnvironmentVariable("BOSS") == "aliens") g.StartInvasion();
+    if (Environment.GetEnvironmentVariable("BOSS") == "zoo") g.InvadeWith(Enum.GetValues<AlienKind>());
+    if (Environment.GetEnvironmentVariable("ROBOTS") is { } robots)
+        foreach (var idx in robots.Split(',')) g.Fighters[int.Parse(idx)].Record.Robot = true;
+    if (Environment.GetEnvironmentVariable("HORSES") is { } horses)
+        foreach (var idx in horses.Split(',')) g.GiveHorse(g.Fighters[int.Parse(idx)]);
+    if (Environment.GetEnvironmentVariable("DRONES") is { } drones)
+        foreach (var idx in drones.Split(',')) g.GiveDrone(g.Fighters[int.Parse(idx)]);
+    if (Environment.GetEnvironmentVariable("CHEST") == "1") g.DropChest(g.Width / 2);
+    if (Environment.GetEnvironmentVariable("STARTRAID") == "1") { g.StartButtonX = 60; g.StartStartRaid(); }
+    if (Environment.GetEnvironmentVariable("HOUSES") is { } houses) save.VillageHouses = new[] { int.Parse(houses), int.Parse(houses) };
+    if (Environment.GetEnvironmentVariable("RAID") is { } raid) { for (float t = 0; t < 1; t += Dt) g.Update(Dt); g.StartRaid(int.Parse(raid)); }
     float step = float.Parse(Environment.GetEnvironmentVariable("STEP") ?? "2.5", CultureInfo.InvariantCulture);
     float warm = float.Parse(Environment.GetEnvironmentVariable("WARM") ?? "0", CultureInfo.InvariantCulture);
     for (float t = 0; t < warm; t += Dt) g.Update(Dt);

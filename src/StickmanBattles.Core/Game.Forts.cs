@@ -27,6 +27,7 @@ public sealed partial class Game
 
     private void UpdateForts(float dt)
     {
+        UpdateSiege(dt);
         if (!FortsOn)
         {
             if (Forts.Length > 0) { Forts = Array.Empty<Fort>(); EndRaid(null); }
@@ -50,6 +51,7 @@ public sealed partial class Game
             int kos = TeamKOs[fort.Team] - _fortKOs[fort.Team];
             _fortKOs[fort.Team] = TeamKOs[fort.Team];
             fort.Progress += dt * 0.15f + kos * 8;
+            if (fort.Level == 4 && fort.Progress >= 160 && Settings.Villages) BuildHouse(fort);
             if (fort.Level < 4 && fort.Progress >= 40 * fort.Level)
             {
                 fort.Progress = 0;
@@ -58,6 +60,7 @@ public sealed partial class Game
                 string what = fort.Level switch { 2 => "a stone wall", 3 => "a tower", _ => "a castle" };
                 AddText($"{TeamName(fort.Team)} team builds {what}!", new Vec2(fort.X + (fort.Team == 0 ? 60 : -60), Ground - fort.Height - 30), 10, TeamColors[fort.Team], life: 2.2f);
                 Emit(SoundKind.Bell, 0.3f, fort.X);
+                Announce($"The {TeamName(fort.Team).ToLowerInvariant()} team builds {what}.", TeamColors[fort.Team]);
                 SaveFortLevels();
             }
             if (RaidTeam != 1 - fort.Team) fort.Hp = Math.Min(fort.MaxHp, fort.Hp + dt * 3); // repairs
@@ -88,6 +91,8 @@ public sealed partial class Game
         _raidTimer = _rng.Range(50f, 90f);
         AddText($"RAID! {TeamName(team)} team storms the {TeamName(1 - team).ToLowerInvariant()} fort!", new Vec2(Width / 2, Ground - 150), 13, TeamColors[team], life: 2.5f);
         Emit(SoundKind.Bell, 0.4f, target.X);
+        Announce($"Raid! The {TeamName(team).ToLowerInvariant()} team charges the {TeamName(1 - team).ToLowerInvariant()} fort!", TeamColors[team]);
+        MaybeRollOutSiege(team);
         foreach (var f in raiders) Say(f, SayWhen.Greet, null, 0.5f);
         return true;
     }
@@ -174,6 +179,7 @@ public sealed partial class Game
         if (!p.Siege || Forts.Length < 2 || p.Owner.Team is not (0 or 1)) return false;
         var fort = Forts[1 - p.Owner.Team];
         if (Math.Abs(p.Pos.X - fort.X) > fort.Width / 2 || p.Pos.Y < Ground - fort.Height) return false;
+        if (p.Boulder) Dust(p.Pos.X, p.Pos.Y + 6, 2);
         if (p.Special == WeaponSpecial.Explode) { Explosion(p.Pos); DamageFort(fort, p.Damage * 1.5f, p.Owner, p.Pos); }
         else DamageFort(fort, p.Damage, p.Owner, p.Pos);
         return true;
@@ -190,10 +196,13 @@ public sealed partial class Game
 
         // Sacked! It loses a level and has to be rebuilt.
         AddText($"{TeamName(by.Team)} team sacked the {TeamName(fort.Team).ToLowerInvariant()} fort!", new Vec2(Width / 2, Ground - 160), 13, TeamColors[by.Team], life: 2.8f);
+        Announce($"The {TeamName(fort.Team).ToLowerInvariant()} fort has been sacked!", TeamColors[by.Team]);
         for (int i = 0; i < 3; i++) Explosion(new Vec2(fort.X + _rng.Range(-fort.Width / 2, fort.Width / 2), Ground - _rng.Range(10f, fort.Height)));
         Confetti(new Vec2(by.X, Ground - by.Y - 60), 30);
+        if (fort.Level == 1) BurnHouse(fort);
         fort.Level = Math.Max(1, fort.Level - 1);
         fort.Progress = 0;
+        Challenge("sack", by);
         fort.Hp = fort.MaxHp * 0.5f;
         SaveFortLevels();
         foreach (var f in Fighters.Where(f => f.Raiding)) { GainXp(f, 15); Say(f, SayWhen.Win, null, 0.5f); }

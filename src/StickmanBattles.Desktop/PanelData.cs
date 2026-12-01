@@ -16,7 +16,7 @@ internal sealed record PanelSnapshot(
 internal sealed record FighterRow(
     string Id, string Shown, Rgba Color, int Level, int Xp, int XpForNext, int Wins, int Losses, int Parries, int Dodges,
     int BestStreak, int Tournaments, int BossKills, string? Rival, string Hat, string Armor, string Cape, string[] Owned,
-    bool AutoGear, string BestWeapon, string? NowHolding, int Habits, string Trait);
+    bool AutoGear, string BestWeapon, string? NowHolding, int Habits, string Trait, string Style, bool Robot, int Generation, string[] Ancestors, int FamilyWins);
 
 internal sealed record ReignRow(string King, string KingName, string Weapon, DateTime Started, DateTime? Ended, int Survived, string EndedBy);
 
@@ -50,7 +50,7 @@ internal static class Snapshots
             string? rival = r.Rival is { } rv && save.Fighters.TryGetValue(rv, out var rr) ? rr.Shown : null;
             return new FighterRow(id, r.Shown, color, lvl, r.Xp, 25 * lvl * lvl, r.Wins, r.Losses, r.Parries, r.Dodges, r.BestStreak,
                 r.Tournaments, r.BossKills, rival, r.Hat, r.Armor, r.Cape, r.Owned.ToArray(), r.AutoGear, best,
-                holding.GetValueOrDefault(id), r.Reads.Count, r.Trait);
+                holding.GetValueOrDefault(id), r.Reads.Count, r.Trait, r.Style, r.Robot, r.Generation, r.Ancestors.ToArray(), r.FamilyWins);
         }).ToArray();
         var reigns = save.Reigns.Select(r => new ReignRow(r.King, r.KingName, r.Weapon, r.Started, r.Ended, r.Survived, r.EndedBy)).ToArray();
         var bets = save.Bets.Select(b => new BetRow(b.When, b.PickName, b.Amount, b.Odds, b.Payout, b.Settled)).ToArray();
@@ -58,6 +58,7 @@ internal static class Snapshots
             : g.Boss != null ? $"Boss fight: {g.Boss.Shown}"
             : string.Join("  vs  ", g.Fighters.Select(f => $"{f.Shown} ({f.Loadout.Describe})"));
         if (settings.Weather != WeatherSetting.Off || settings.DayNight) status += $"\nOutside the window: {g.WeatherDescription}";
+        if (g.ChallengeText is { } ch) status += $"\n{ch}  (worth {Game.ChallengeReward} points; {save.ChallengesCompleted} done so far)";
         var open = g.OpenBet;
         int version = save.Rounds * 31 + save.Bets.Count * 7 + save.Bets.Count(b => b.Settled) + renames * 1009 + save.Reigns.Count;
         return new PanelSnapshot(version, settings.Clone(), fighters, reigns, bets, save.Points, save.BestPoints, save.Rounds,

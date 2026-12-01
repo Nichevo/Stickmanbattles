@@ -91,7 +91,7 @@ public sealed partial class Game
     /// <summary>Drops a crate with a random weapon (and maybe shield) from the top of the arena.</summary>
     public void DropWeapon(float x)
     {
-        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null) });
+        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi) });
     }
 
     private void UpdatePickups(float dt)
@@ -103,7 +103,7 @@ public sealed partial class Game
             if (p.Dropped && p.Life < 13.5f) p.Dropped = false;
             if (p.Pos.Y < rest - 0.5f)
             {
-                p.VY += 700 * dt;
+                p.VY = p.Chest ? Math.Min(p.VY + 200 * dt, 70) : p.VY + 700 * dt; // chests come down on a parachute
                 float prevY = p.Pos.Y;
                 float ny = p.Pos.Y + p.VY * dt;
                 float landing = FloorScreenY(p.Pos.X, prevY + 7) - 7;
@@ -117,9 +117,11 @@ public sealed partial class Game
             {
                 if (!f.Targetable || f.IsBoss || Math.Abs(f.X - p.Pos.X) > 14 || Math.Abs(f.Y - height) > 20) continue;
                 if (f.State is FState.Windup or FState.Strike or FState.Leap) continue;
+                p.Taken = true;
+                if (p.Chest) { OpenChest(f, p); break; }
+                if (p.Food) { EatFood(f, p); break; }
                 f.Loadout = p.Loadout;
                 f.Loaded = true;
-                p.Taken = true;
                 AddText($"{f.Shown} grabs the {p.Loadout.Describe}!", new Vec2(f.X, Ground - f.Y - 125), 10, f.Color, life: 1.8f);
                 Sparks(new Vec2(p.Pos.X, p.Pos.Y - 3), new Rgba(255, 220, 90), 10);
                 Emit(SoundKind.Pickup, 0.5f, f.X);

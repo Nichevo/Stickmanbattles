@@ -13,6 +13,8 @@ public sealed partial class Game
         }
         Particles.RemoveAll(p => p.Life <= 0);
         if (Particles.Count > 900) Particles.RemoveRange(0, Particles.Count - 900);
+        foreach (var r in Rings) r.Life -= dt;
+        Rings.RemoveAll(r => r.Life <= 0);
         foreach (var t in Texts) { t.Life -= dt; t.Pos = new Vec2(t.Pos.X, t.Pos.Y - 18 * dt); }
         Texts.RemoveAll(t => t.Life <= 0);
         foreach (var s in Stuck) s.Life -= dt;

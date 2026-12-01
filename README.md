@@ -7,11 +7,13 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
-![Five against five, with forts, at night in the snow](docs/v31-5v5.gif)
+![Fighting styles, plasma blades, robots, a drone and riders on horseback](docs/v4-showcase.gif)
+
+![An alien invasion: every kind of invader at once](docs/v4-aliens.gif)
 
 ## Run it
 
-1. Unzip `StickmanBattles-v3.1-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v4-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
 2. The settings window opens the first time. After that, **click the stickman icon in the system tray**
@@ -27,6 +29,7 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
 | Ctrl+Alt+S | Settings, fighters, betting and kings window |
 | Ctrl+Alt+M | Mute or unmute |
 | Ctrl+Alt+I | Interact mode on/off (grab, throw, cheer) |
+| Ctrl+Alt+G | Change the god hand: grab, smite, heal, food |
 | Ctrl+Alt+L | Leaderboard on/off |
 | Ctrl+Alt+P | Pause |
 | Ctrl+Alt+H | Hide / show |
@@ -58,7 +61,13 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
   flimsy), flail (hard to parry, cuts through blocks), nunchaku (fast, awkward to parry), and polearms: spear,
   halberd (cuts through blocks), glaive, trident and bo staff. Ranged: crossbow, bow, sling, javelins, throwing axes,
   bombs (lobbed, fizz, then explode), fire staff (sets people on fire) and lightning staff (a scorch mark warns you,
-  then the bolt falls). Ranged and close-up weapons are balanced to win about half their fights against each other.
+  then the bolt falls), healing staff and necromancer's staff (raises a skeleton). Sci-fi set: plasma blade (bats
+  laser bolts and arrows straight back when it blocks), twin plasma staff, laser pistol and laser rifle. Ranged and
+  close-up weapons are balanced to win about half their fights against each other.
+* **Fighting styles:** every fighter has one: duelist, brawler (fists up, kicks, quick combos), fencer (side-on,
+  lunges), berserker (weapon high, huge swings), guardian (low guard, blocks and shoves) or acrobat (bouncy, leaps).
+  Each has its own stance and swings: overhead chops, flat cuts, rising cuts, lunges and a whirlwind. Blows land
+  with a tiny freeze and a shockwave, and swords leave a swoosh.
 * **Shields:** buckler (best for parrying), round, kite and tower.
 * **Moves:** attack, quick jab, heavy charged blow, leap attack, plunge (leap down from a ledge), kick and shield
   bash (break a guard), block and parry, a quick backstep, and (rarely) a full roll that slips past anything.
@@ -69,8 +78,25 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
 * **Gear:** fighters earn XP and level up, unlocking a headband, cap, helmets, leather, chainmail and plate
   armour, capes and a royal cape. Some items can only be awarded: by you, or for winning a tournament (crown)
   or slaying a boss (horned skull). Armour soaks a little damage; heavy armour slows a bit.
-* **Events:** bosses (a giant everyone teams up against), 8-fighter tournament brackets, sudden death when a fight
-  drags on, slow-motion ragdoll knockouts, rivalries and revenge.
+* **Events:** bosses (a brute, a giant whose blows shake the ground, a dragon that circles and breathes fire, a
+  robot that zaps from its eye), 8-fighter tournament brackets, treasure chests on parachutes, siege weapons in
+  raids, bombs that blast holes in ledges, sudden death, slow-motion ragdoll knockouts, rivalries and revenge, and
+  a commentator box calling the action.
+* **Alien invasions:** a flying saucer drops off a crew and everyone teams up against it. Eight kinds: grey
+  zappers with ray guns, gloopers that lob slime, squidlings with long tentacles, star brutes with energy blades,
+  skitterbugs that leap and snap, sky raptors, packs of tiny zip mites, and (now and then) a towering cyclotitan.
+* **Robots, drones and horses:** some fighters are robots (or make one a robot yourself). Sci-fi fighters may bring
+  a little drone that hovers by them and takes pot shots. Some fighters ride in on horses: faster, harder hitting
+  at a gallop, and two riders with polearms joust. A hard hit unhorses them, and anyone nearby can hop on.
+* **Dynasties:** after a long career a fighter retires and its heir (Rex II, Rex III...) takes over with the family's
+  gear, grudges and know-how. The fighters tab shows the family history.
+* **Tiny kingdoms:** once a team's fort is a castle it builds cottages behind it, up to a little village with
+  smoking chimneys and a villager; raiders burn one if they flatten the fort. In 1 vs 1 the king's village grows with
+  every challenger the king sees off.
+* **Taskbar events:** now and then everyone calls a truce and charges the Start button. Plug in your laptop's
+  charger and they all perk up; when the battery is nearly flat they get sleepy.
+* **Daily challenge:** a new one each day ("3 knockouts with a katana", "12 parries"...), shown under the
+  leaderboard. When any fighter completes it you get 50 points.
 * **Animals:** war dogs that guard their owner, bite, trip people up and interrupt their swings (and run home if
   hurt). Flocks of birds, rabbits and cats wander through, sit on ledges, and move somewhere quieter when the
   fighting or your mouse gets close.
@@ -94,6 +120,8 @@ Normally your mouse goes straight through the fighters. Turn on interact mode (C
 * **Drag a fighter** to pick it up by the head, then let go to throw it. A hard throw hurts when it lands.
 * **Right-click a fighter** to cheer it on (hits harder and moves faster for 8 seconds).
 * **Click empty space** to drop a weapon crate.
+* **Ctrl+Alt+G** (or the tray menu) changes what a click does: **Smite** calls down lightning, **Heal** mends the
+  fighter you click, **Food** drops a drumstick that hurt fighters go and eat.
 
 While interact mode is on, the arena catches your clicks, so turn it off again to use the desktop under it.
 

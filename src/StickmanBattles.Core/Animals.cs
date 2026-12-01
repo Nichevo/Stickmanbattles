@@ -1,6 +1,6 @@
 namespace StickmanBattles.Core;
 
-public enum AnimalKind { Dog, Bird, Rabbit, Cat }
+public enum AnimalKind { Dog, Bird, Rabbit, Cat, Skeleton, Drone, Horse }
 public enum AnimalState { Idle, Run, Bite, Hurt, Flee, Fly }
 
 /// <summary>
@@ -28,6 +28,9 @@ public sealed class Animal
     public int Scares;           // critters move somewhere quieter a few times, then give up and leave
     public float Panic;          // running or flying fast after a scare
     public bool Gone;
+
+    /// <summary>Dogs and raised skeletons fight for their owner; the rest are harmless critters.</summary>
+    public bool Fights => Kind is AnimalKind.Dog or AnimalKind.Skeleton;
 
     public void Set(AnimalState s, float dur = 0) { State = s; StateTime = 0; StateDur = dur; }
 }

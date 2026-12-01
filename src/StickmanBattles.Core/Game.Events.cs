@@ -48,7 +48,7 @@ public sealed partial class Game
             AddText("SUDDEN DEATH!", new Vec2(Width / 2, Ground - 150), 16, new Rgba(200, 20, 20), life: 2.2f);
             Emit(SoundKind.Bell, 0.6f);
         }
-        if (Boss != null && Boss.Alive && Time - _bossSince > 100 && Boss.State == FState.Idle)
+        if (Boss != null && Boss.Alive && Boss.BossKind != BossKind.Dragon && Time - _bossSince > 100 && Boss.State == FState.Idle)
         {
             AddText($"{Boss.Shown} gets bored and stomps off.", new Vec2(Boss.X, Ground - Boss.Y - 150), 11, Boss.Color, life: 2.5f);
             Fighters.Remove(Boss);
@@ -67,6 +67,7 @@ public sealed partial class Game
         double bChance = Settings.Bosses switch { EventRate.Rare => 0.03, EventRate.Normal => 0.07, EventRate.Often => 0.14, _ => 0 };
         if (_rng.NextDouble() < tChance && StartTournament()) { _kosSinceEvent = 0; return true; }
         if (_rng.NextDouble() < bChance && SummonBoss()) _kosSinceEvent = 0;
+        else if (Settings.WorldEvents != EventRate.Off && _rng.NextDouble() < bChance * 0.4 && (_rng.Next(2) == 0 ? SummonGiant() : SummonDragon())) _kosSinceEvent = 0;
         return false;
     }
 
@@ -102,6 +103,7 @@ public sealed partial class Game
         Boss = f;
         _bossSince = Time;
         AddText($"BOSS: {name}!", new Vec2(Width / 2, Ground - 160), 16, color, life: 2.5f);
+        Announce($"{name} has arrived! Everyone against the boss!", color);
         AddText("Everyone teams up!", new Vec2(Width / 2, Ground - 138), 10, new Rgba(90, 90, 90), life: 2.5f);
         Emit(SoundKind.Boss, 0.9f, Width);
         ScareAnimals(Width - 100, 400);
@@ -110,6 +112,7 @@ public sealed partial class Game
 
     private void BossDefeated(Fighter boss, Fighter? by)
     {
+        Challenge("boss", by);
         Save.BossesSlain++;
         Confetti(new Vec2(boss.X, Ground - boss.FloorY - 80), 50);
         Emit(SoundKind.Cheer, 0.7f, boss.X);
@@ -120,6 +123,7 @@ public sealed partial class Game
             bool fresh = !by.Record.Owned.Contains("skull");
             GearCatalog.Award(by.Record, "skull", wear: by.Record.AutoGear);
             AddText($"{by.Shown} slays {boss.Shown}!", new Vec2(Width / 2, Ground - 160), 14, by.Color, life: 3f);
+            Announce($"{by.Shown} slays {boss.Shown}! What a hero!", by.Color);
             if (fresh) AddText("won: Horned skull", new Vec2(Width / 2, Ground - 140), 10, by.Color, life: 3f);
         }
         foreach (var f in Fighters)
@@ -131,7 +135,7 @@ public sealed partial class Game
     /// <summary>Starts an 8-fighter knockout bracket. The current fight is put on hold and resumes after.</summary>
     public bool StartTournament()
     {
-        if (Tournament != null) return false;
+        if (Tournament != null || Saucer != null) return false;
         if (Boss != null) { Fighters.Remove(Boss); Boss = null; }
         var t = new Tournament();
         foreach (var i in Enumerable.Range(0, Roster.Length).OrderBy(_ => _rng.Next()).Take(8)) t.Seeds.Add(Roster[i].Name);
@@ -144,6 +148,7 @@ public sealed partial class Game
         Strikes.Clear();
         Save.TournamentsHeld++;
         AddText("TOURNAMENT!", new Vec2(Width / 2, Ground - 165), 18, new Rgba(230, 170, 0), life: 2.5f);
+        Announce("Tournament time! Eight fighters, one crown.", new Rgba(200, 140, 0));
         Emit(SoundKind.Bell, 0.8f);
         StartMatch();
         return true;
@@ -189,6 +194,7 @@ public sealed partial class Game
             GainXp(winner, 80);
             bool fresh = !winner.Record.Owned.Contains("crown");
             GearCatalog.Award(winner.Record, "crown", wear: winner.Record.AutoGear);
+            Announce($"{winner.Shown} wins the tournament!", winner.Color);
             AddText($"{winner.Shown} is the CHAMPION!", new Vec2(Width / 2, Ground - 165), 16, winner.Color, life: 3.5f);
             if (fresh) AddText("won: Champion's crown", new Vec2(Width / 2, Ground - 143), 10, winner.Color, life: 3.5f);
             Confetti(new Vec2(winner.X, Ground - winner.Y - 90), 70);

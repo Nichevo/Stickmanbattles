@@ -14,6 +14,7 @@ public sealed class Projectile
     public float Spin;
     public bool Dead;
     public bool Siege;           // aimed at a fort, not at anyone
+    public bool Boulder;         // a catapult stone
 }
 
 /// <summary>A lightning strike: a warning mark on the floor, then the bolt.</summary>
@@ -26,6 +27,7 @@ public sealed class Strike
     public float Damage;
     public required Fighter Owner;
     public bool Fired;
+    public bool God;             // from the cursor: hits everyone under it
 }
 
 public enum SoundKind { Swing, Hit, HeavyHit, Block, Parry, Kick, Shoot, Throw, Explosion, Zap, Fire, KO, Cheer, Jump, Land, Boss, Bell, Pickup, LevelUp }
@@ -38,6 +40,8 @@ public sealed class Pickup
     public required Loadout Loadout;
     public float Life = 25;
     public bool Dropped;      // fell from a knocked-out fighter rather than from the sky
+    public bool Chest;        // a treasure chest: the prize is decided when it's opened
+    public bool Food;         // a snack dropped by the god hand: heals whoever eats it
     public bool Taken;
 }
 

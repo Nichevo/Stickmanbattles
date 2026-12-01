@@ -23,6 +23,8 @@ public sealed partial class Game
         }
         MeleeHitAnimals(f, spec);
         if (f.SiegeSwing) HitFort(f, spec);
+        if (Siege.Count > 0) MeleeHitSiege(f, spec);
+        if (Barricades.Count > 0) MeleeHitBarricades(f, spec);
     }
 
     // ------------------------------------------------------------------ ranged
@@ -53,6 +55,8 @@ public sealed partial class Game
     private void Fire(Fighter f)
     {
         if (f.SiegeSwing && Forts.Length == 2 && f.Loaded) { FireAtFort(f); return; }
+        if (f.Loaded && f.Weapon.Special == WeaponSpecial.Heal && Settings.Magic && CastHeal(f)) return;
+        if (f.Loaded && f.Weapon.Special == WeaponSpecial.Necro && Settings.Magic && CastRaise(f)) return;
         var t = f.Target;
         if (t == null || !f.Loaded) return;
         var w = f.Weapon;
@@ -87,7 +91,7 @@ public sealed partial class Game
             Damage = dmg, Knockback = w.Knockback * (power ? 1.5f : 1f), Kind = w.Shape, Special = w.Special,
         });
         f.KX -= f.Facing * (power ? 70 : 40); // recoil
-        Emit(w.Thrown ? SoundKind.Throw : w.Magic ? SoundKind.Fire : SoundKind.Shoot, 0.45f, f.X);
+        Emit(w.Thrown ? SoundKind.Throw : w.Magic || w.Laser ? SoundKind.Fire : SoundKind.Shoot, w.Laser ? 0.3f : 0.45f, f.X);
     }
 
     private void UpdateProjectiles(float dt)
@@ -115,12 +119,16 @@ public sealed partial class Game
                 if (!Enemies(p.Owner, o) || !o.Targetable) continue;
                 float top = Ground - o.Y - o.Height, bottom = Ground - o.Y;
                 float halfW = (p.Kind == WeaponShape.Bomb ? 11 : 8) * o.Size;
-                if (Math.Abs(p.Pos.X - o.X) >= halfW || p.Pos.Y <= top || p.Pos.Y >= bottom) continue;
+                // test the whole step, so fast laser bolts can't skip through someone
+                float lo = Math.Min(prev.X, p.Pos.X) - halfW, hi = Math.Max(prev.X, p.Pos.X) + halfW;
+                if (o.X <= lo || o.X >= hi || p.Pos.Y <= top || p.Pos.Y >= bottom) continue;
                 if (p.Special == WeaponSpecial.Explode) { Explode(p); p.Dead = true; break; }
                 int dir = Math.Sign(p.Vel.X);
                 var spec = new AttackSpec(0, 0, 0, p.Damage, p.Knockback, 0, 0, false, true, 0);
                 var r = Resolve(p.Owner, o, spec, isProjectile: true, dir);
                 if (r == HitResult.Hit && p.Special == WeaponSpecial.Burn) Ignite(o, p.Owner);
+                if (r == HitResult.Hit && p.Special == WeaponSpecial.Necro && p.Owner.Alive) p.Owner.Hp = Math.Min(p.Owner.MaxHp, p.Owner.Hp + p.Damage * 0.4f); // life drain
+                if (r is HitResult.Blocked or HitResult.Parried && TryDeflect(p, o)) break;
                 if (r != HitResult.Evaded) { p.Dead = true; break; }
             }
             if (p.Dead) continue;
@@ -138,6 +146,7 @@ public sealed partial class Game
                 }
                 p.Dead = true;
                 if (p.Special == WeaponSpecial.Burn) { FlameAt(new Vec2(p.Pos.X, floor - 2), 8); continue; }
+                if (p.Kind is WeaponShape.HealStaff or WeaponShape.NecroStaff) { Sparks(new Vec2(p.Pos.X, floor - 2), p.Kind == WeaponShape.HealStaff ? new Rgba(255, 240, 160) : new Rgba(150, 80, 200), 6); continue; }
                 if (p.Kind == WeaponShape.Sling) { Dust(p.Pos.X, floor, 0.4f); continue; }
                 Stuck.Add(new StuckProjectile { Pos = new Vec2(p.Pos.X, floor - 1), Angle = MathF.Atan2(p.Vel.Y, p.Vel.X), Life = 5, Kind = p.Kind });
             }
@@ -157,6 +166,7 @@ public sealed partial class Game
     private void Explode(Projectile p)
     {
         Explosion(p.Pos);
+        BlastTerrain(p.Pos);
         ScareAnimals(p.Pos.X, 200);
         foreach (var o in Fighters.ToArray())
         {
@@ -194,8 +204,9 @@ public sealed partial class Game
                 ScareAnimals(s.X, 150);
                 foreach (var o in Fighters.ToArray())
                 {
-                    if (!Enemies(s.Owner, o) || !o.Targetable) continue;
+                    if (s.God ? !o.Targetable : !Enemies(s.Owner, o) || !o.Targetable) continue;
                     if (Math.Abs(o.X - s.X) > 24 * o.Size || o.Y < s.FloorY - 5) continue;
+                    if (s.God) { SmiteHit(o, s); continue; }
                     var spec = new AttackSpec(0, 0, 0, s.Damage, 150, 0, 0.3f, false, false, 0.35f);
                     int dir = o.X >= s.X ? 1 : -1;
                     var r = Resolve(s.Owner, o, spec, isProjectile: true, dir);
@@ -248,6 +259,7 @@ public sealed partial class Game
                 GainXp(def, 2);
                 def.Reward(0.6); att.Reward(-0.5);
                 def.SetState(FState.Recover, 0.06f);
+                Challenge("parry", def);
                 AddText(isProjectile ? "DEFLECT!" : "PARRY!", hitPoint + new Vec2(0, -24), 13, new Rgba(240, 190, 20));
                 Sparks(hitPoint, new Rgba(255, 220, 60), 14);
                 Emit(SoundKind.Parry, 0.7f, def.X);
@@ -296,12 +308,21 @@ public sealed partial class Game
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
         if (att.InspiredUntil > Time) dmg *= 1.3f;
+        if (!isProjectile) dmg *= ChargeBonus(att, def, hitPoint);
         if (SuddenDeathOn) dmg *= 1.6f;
-        if (!isProjectile && att.Plunging) { dmg *= 1.3f; AddText("plunge!", hitPoint + new Vec2(0, -40), 9, att.Color); att.Plunging = false; }
+        if (!isProjectile && att.Plunging) { Challenge("plunge", att); dmg *= 1.3f; AddText("plunge!", hitPoint + new Vec2(0, -40), 9, att.Color); att.Plunging = false; }
         else if (!isProjectile && att.Y > def.Y + 15) dmg *= 1.15f; // high ground
         if (def.IsBoss) kb *= 0.4f;
         def.Hp -= dmg;
+        if (!blocked && def.Horse != null && (dmg >= 12 || spec.BreaksGuard) && _rng.NextDouble() < 0.4) Dismount(def, bolt: false);
         def.KX += dir * kb;
+        if (!blocked && !isProjectile && dmg > 6)
+        {
+            // a split-second freeze on a solid hit, so blows land with weight
+            float stop = dmg > 18 ? 0.075f : 0.045f;
+            att.HitStop = Math.Max(att.HitStop, stop); def.HitStop = Math.Max(def.HitStop, stop);
+            ImpactRing(hitPoint, dmg > 18);
+        }
         if (!blocked) Emit(dmg > 20 ? SoundKind.HeavyHit : SoundKind.Hit, Math.Min(1, 0.35f + dmg / 40), def.X);
         // Landing a hit is worth a bit more than taking one costs, so they don't learn to turtle.
         att.Reward(dmg / 20 + (spec.BreaksGuard ? 0.05 : 0));
@@ -321,7 +342,7 @@ public sealed partial class Game
         int dir = winner != null ? (loser.X >= winner.X ? 1 : -1) : -loser.Facing;
 
         // Fall over: a floppy ragdoll, thrown by the last blow.
-        loser.Ragdoll = Settings.Ragdolls
+        loser.Ragdoll = Settings.Ragdolls && loser.BossKind != BossKind.Dragon
             ? new Ragdoll(Painter.ComputeSkeleton(this, loser), new Vec2(loser.KX * 0.8f + dir * 120, -180 - Math.Abs(loser.KX) * 0.3f), _rng)
             : null;
         loser.Hp = 0;
@@ -336,6 +357,7 @@ public sealed partial class Game
         loser.Reward(-0.8);
         loser.FlushDecisions(Learning);
         PetOwnerDown(loser);
+        Dismount(loser, bolt: true);
 
         Save.Rounds++;
         Save.Points += 1; // a point just for watching
@@ -344,7 +366,7 @@ public sealed partial class Game
         Emit(SoundKind.KO, 0.8f, loser.X);
         if (Settings.SlowMotion) _slowMoLeft = loser.IsBoss || Tournament != null ? 1.4f : 0.9f;
 
-        if (!loser.IsBoss) loser.Record.Losses++;
+        if (!loser.IsBoss) { loser.Record.Losses++; MaybeRetire(loser); }
         GainXp(loser, 6);
 
         if (winner != null)
@@ -356,6 +378,7 @@ public sealed partial class Game
                 winner.Record.BestStreak = Math.Max(winner.Record.BestStreak, winner.Streak);
                 RecordWeaponResult(winner, won: true);
                 GainXp(winner, 20 + Math.Clamp((loser.Level - winner.Level) * 5, 0, 20));
+                if (!loser.IsBoss) Challenge("ko", winner, loser);
             }
             winner.Reward(0.8);
             winner.FlushDecisions(Learning);
@@ -365,11 +388,14 @@ public sealed partial class Game
                 winner.Hp = Math.Min(winner.MaxHp, winner.Hp + (winner.IsBoss ? 20 : 35));
                 if (winner.State is FState.Idle or FState.Recover or FState.Block) winner.SetState(FState.Victory, 1.3f);
             }
+            CommentKO(winner, loser);
+            MaybeRaiseFallen(loser);
             if (!winner.IsBoss && !loser.IsBoss) RecordRivalry(winner, loser);
             if (winner.Streak >= 3) AddText($"{winner.Shown} x{winner.Streak}!", new Vec2(winner.X, Ground - winner.Y - 130 * winner.Size), 12, winner.Color);
         }
 
-        if (loser.IsBoss) BossDefeated(loser, winner);
+        if (loser.Alien != null) AlienDown(loser, winner);
+        else if (loser.IsBoss) BossDefeated(loser, winner);
         else if (Tournament != null) TournamentKO(loser, winner);
         else if (Mode == GameMode.Duel && winner != null && !winner.IsBoss) UpdateReign(winner, loser);
 
@@ -390,10 +416,12 @@ public sealed partial class Game
         if (revenge)
         {
             AddText("REVENGE!", new Vec2(winner.X, Ground - winner.Y - 115), 12, winner.Color, life: 1.4f);
+            Announce($"Sweet revenge for {winner.Shown} over {loser.Shown}!", winner.Color);
             GainXp(winner, 10);
         }
         if (oldRival != winner.Name && loser.Record.Rival == winner.Name)
             AddText($"{loser.Shown} now has a rival: {winner.Shown}", new Vec2(Width / 2, Ground - 140), 10, loser.Color, life: 2.5f);
+            Announce($"A rivalry is born: {loser.Shown} vs {winner.Shown}.", loser.Color);
     }
 
     /// <summary>The reign that is still going (king of the hill), if any.</summary>
@@ -416,8 +444,10 @@ public sealed partial class Game
             reign.EndedBy = winner.Shown;
             if (reign.Survived >= 3)
                 AddText($"{reign.KingName}'s reign ends after {reign.Survived}!", new Vec2(Width / 2, Ground - 150), 11, loser.Color, life: 2.5f);
+                if (reign.Survived >= 3) Announce($"The end of an era: {reign.KingName} falls after {reign.Survived}!", loser.Color);
         }
         Say(winner, SayWhen.Crowned, loser, 0.5f);
+        Announce($"{winner.Shown} takes the crown!", winner.Color);
         Save.Reigns.Add(new Reign { King = winner.Name, KingName = winner.Shown, Weapon = winner.Loadout.Describe, Started = DateTime.Now, Survived = 1 });
     }
 
@@ -427,6 +457,7 @@ public sealed partial class Game
         int before = f.Level;
         f.Record.Xp += amount;
         if (f.Level <= before) return;
+        Announce($"{f.Shown} reaches level {f.Level}.", f.Color, important: false);
         AddText($"{f.Shown} reached level {f.Level}!", new Vec2(f.X, Ground - f.Y - 140 * f.Size), 11, new Rgba(230, 170, 0), life: 2f);
         Emit(SoundKind.LevelUp, 0.6f, f.X);
         foreach (var id in GearCatalog.UnlockForLevel(f.Record))
@@ -443,7 +474,7 @@ public sealed partial class Game
 
     private void Respawn(Fighter f)
     {
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout);
+        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi);
         f.Hp = f.MaxHp;
         f.Loaded = true;
         f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;

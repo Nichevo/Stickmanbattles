@@ -83,7 +83,10 @@ public sealed partial class Game
             _weatherCheck = 5;
             var now = Clock();
             Season = SeasonOf(now);
+            float wasNight = Night;
             Night = Settings.DayNight ? NightAt(now) : 0;
+            if (Time > 5 && wasNight < 0.5f && Night >= 0.5f) Announce("Night falls. Light the lanterns!", new Rgba(90, 90, 140));
+            if (Time > 5 && wasNight >= 0.5f && Night < 0.5f) Announce("Dawn breaks over the battlefield.", new Rgba(200, 140, 40));
             _wantWeather = Settings.Weather switch
             {
                 WeatherSetting.Off or WeatherSetting.Clear => WeatherKind.Clear,
@@ -97,7 +100,15 @@ public sealed partial class Game
         if (_wantWeather != Weather)
         {
             WeatherAmount = Math.Max(0, WeatherAmount - dt * 0.1f);
-            if (WeatherAmount <= 0 || Weather == WeatherKind.Clear) Weather = _wantWeather;
+            if (WeatherAmount <= 0 || Weather == WeatherKind.Clear)
+            {
+                Weather = _wantWeather;
+                if (Time > 5) Announce(Weather switch
+                {
+                    WeatherKind.Rain => "It's starting to rain.", WeatherKind.Storm => "Thunder in the distance... a storm is coming.",
+                    WeatherKind.Snow => "Snow is falling.", _ => "The skies clear.",
+                }, new Rgba(90, 110, 140));
+            }
         }
         else if (Weather != WeatherKind.Clear) WeatherAmount = Math.Min(1, WeatherAmount + dt * 0.08f);
         else WeatherAmount = 0;

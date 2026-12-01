@@ -18,6 +18,8 @@ public sealed partial class Game
 
     private void MaybeBringPet(Fighter f)
     {
+        MaybeBringDrone(f);
+        MaybeBringHorse(f);
         if (!Settings.Companions || f.IsBoss || f.Pet != null || _rng.NextDouble() > PetChance) return;
         GivePet(f);
     }
@@ -75,7 +77,8 @@ public sealed partial class Game
     /// <summary>A scared critter moves somewhere quieter; after a few scares (or near the end of its visit) it leaves.</summary>
     private void Scatter(Animal a, int dir)
     {
-        if (a.Kind == AnimalKind.Dog) { Leave(a, dir); return; }
+        if (a.Kind is AnimalKind.Drone or AnimalKind.Horse) return;
+        if (a.Fights) { Leave(a, dir); return; }
         if (a.State == AnimalState.Flee || a.Panic > 0) return;
         if (a.Kind == AnimalKind.Bird && a.State == AnimalState.Fly && a.TargetY > Height) return; // already leaving
         int maxScares = a.Kind == AnimalKind.Cat ? 7 : 4;
@@ -135,7 +138,7 @@ public sealed partial class Game
             if (_critterTimer <= 0)
             {
                 _critterTimer = _rng.Range(3f, 8f);
-                if (Animals.Count(a => a.Kind != AnimalKind.Dog) < 10) SpawnCritter();
+                if (Animals.Count(a => !a.Fights) < 10) SpawnCritter();
             }
         }
 
@@ -144,7 +147,14 @@ public sealed partial class Game
             a.StateTime += dt;
             a.Cooldown -= dt;
             a.Panic -= dt;
-            if (a.Kind != AnimalKind.Dog)
+            if (a.Kind == AnimalKind.Drone) { UpdateDrone(a, dt); continue; }
+            if (a.Kind == AnimalKind.Horse) { UpdateHorse(a, dt); if (a.X < -100 || a.X > Width + 100) a.Gone = true; continue; }
+            if (a.Kind == AnimalKind.Skeleton)
+            {
+                a.Life -= dt;
+                if (a.Life <= 0 || a.Owner == null || !a.Owner.Alive) { Crumble(a); continue; }
+            }
+            else if (!a.Fights)
             {
                 a.Life -= dt;
                 if (!Settings.Critters || a.Life <= 0) Leave(a, a.X < Width / 2 ? -1 : 1);
@@ -157,7 +167,7 @@ public sealed partial class Game
 
             switch (a.Kind)
             {
-                case AnimalKind.Dog: UpdateDog(a, dt); break;
+                case AnimalKind.Dog or AnimalKind.Skeleton: UpdateDog(a, dt); break;
                 case AnimalKind.Rabbit: UpdateRabbit(a, dt); break;
                 case AnimalKind.Bird: UpdateBird(a, dt); break;
                 case AnimalKind.Cat: UpdateCat(a, dt); break;
@@ -221,7 +231,7 @@ public sealed partial class Game
             {
                 Fighter? target = entering ? null : PickDogTarget(a, owner);
                 if (target != a.Prey && target != null && _rng.NextDouble() < 0.5)
-                    AddText(target.Target == owner ? "GRR!" : "grr", new Vec2(a.X, Ground - a.Y - 34), 8, new Rgba(110, 80, 50));
+                    AddText(a.Kind == AnimalKind.Skeleton ? "rattle" : target.Target == owner ? "GRR!" : "grr", new Vec2(a.X, Ground - a.Y - 34), 8, new Rgba(110, 80, 50));
                 a.Prey = target;
                 if (target != null)
                 {
@@ -230,7 +240,7 @@ public sealed partial class Game
                     bool sameLevel = Math.Abs(target.Y - a.Y) < 30;
                     if (!sameLevel && !a.Airborne && Math.Abs(target.FloorY - a.FloorY) > 5 && Math.Abs(dx) < 110)
                         DogJump(a, target.X - a.Facing * 22, target.FloorY);
-                    else if (Math.Abs(dx) > 26 * target.Size) { a.VX = a.Facing * DogSpeed; a.State = AnimalState.Run; }
+                    else if (Math.Abs(dx) > 26 * target.Size) { a.VX = a.Facing * DogSpeed * (a.Kind == AnimalKind.Skeleton ? 0.7f : 1f); a.State = AnimalState.Run; }
                     else if (a.Cooldown <= 0 && sameLevel)
                     {
                         a.Set(AnimalState.Bite, 0.32f);
@@ -314,7 +324,8 @@ public sealed partial class Game
             Emit(SoundKind.Block, 0.3f, t.X);
             return;
         }
-        float dmg = _rng.Range(6f, 9f) * (1 - t.ArmorValue);
+        bool bones = dog.Kind == AnimalKind.Skeleton;
+        float dmg = _rng.Range(6f, 9f) * (bones ? 0.7f : 1f) * (1 - t.ArmorValue);
         if (SuddenDeathOn) dmg *= 1.6f;
         t.Hp -= dmg;
         t.KX += dog.Facing * 60;
@@ -328,7 +339,7 @@ public sealed partial class Game
             t.Feinting = false;
             AddText("interrupted!", at + new Vec2(0, -38), 8, new Rgba(150, 100, 50));
         }
-        else if (_rng.NextDouble() < (t.IsBoss ? 0.08 : 0.3) && !t.Airborne && t.State is not (FState.Leap or FState.Dodge))
+        else if (!bones && _rng.NextDouble() < (t.IsBoss ? 0.08 : 0.3) && !t.Airborne && t.State is not (FState.Leap or FState.Dodge))
         {
             t.SetState(FState.Stunned, 0.65f);
             t.PendingBlock = 0;
@@ -344,12 +355,13 @@ public sealed partial class Game
     private void HurtAnimal(Animal a, float dmg, float kb, Fighter? by)
     {
         if (a.State is AnimalState.Flee or AnimalState.Fly) return;
-        if (a.Kind != AnimalKind.Dog) { Scatter(a, kb >= 0 ? 1 : -1); return; }
+        if (!a.Fights) { Scatter(a, kb >= 0 ? 1 : -1); return; }
         a.Hp -= dmg;
         a.X += kb * 0.06f;
         a.Set(AnimalState.Hurt, 0.35f);
         if (!a.Airborne) { a.Airborne = true; a.VY = 120; }
         if (dmg > 0) Sparks(new Vec2(a.X, Ground - a.Y - 14), a.Color, 5);
+        if (a.Hp <= 0 && a.Kind == AnimalKind.Skeleton) { Crumble(a); return; }
         if (a.Hp <= 0)
         {
             // Dogs never die here: they yelp and run home.
@@ -360,7 +372,7 @@ public sealed partial class Game
     }
 
     private bool IsHostileDog(Animal a, Fighter f) =>
-        a.Kind == AnimalKind.Dog && a.Owner != null && a.State != AnimalState.Flee && Enemies(f, a.Owner);
+        a.Fights && a.Owner != null && a.State != AnimalState.Flee && Enemies(f, a.Owner);
 
     private void MeleeHitAnimals(Fighter f, AttackSpec spec)
     {
@@ -382,7 +394,7 @@ public sealed partial class Game
         foreach (var a in Animals.ToArray())
         {
             float sx = a.X, sy = Ground - a.Y - 12;
-            if (a.Kind != AnimalKind.Dog)
+            if (!a.Fights)
             {
                 if (Math.Abs(p.Pos.X - sx) < 45 && Math.Abs(p.Pos.Y - sy) < 45) Scatter(a, p.Vel.X >= 0 ? 1 : -1);
                 continue;
@@ -420,7 +432,7 @@ public sealed partial class Game
     {
         foreach (var a in Animals)
         {
-            if (a.Kind == AnimalKind.Dog) continue;
+            if (a.Fights || a.Kind is AnimalKind.Drone or AnimalKind.Horse) continue;
             if (Math.Abs(a.X - x) > radius) continue;
             if (!float.IsNaN(screenY) && Math.Abs(Ground - a.Y - 8 - screenY) > radius) continue;
             Scatter(a, a.X >= x ? 1 : -1);
@@ -550,7 +562,7 @@ public sealed partial class Game
 
     private bool FighterNear(float x, float y, float radius) =>
         Fighters.Any(f => f.State is not (FState.Waiting or FState.Dead) && Math.Abs(f.X - x) < radius && Math.Abs(f.Y - y) < 60)
-        || Animals.Any(d => d.Kind == AnimalKind.Dog && d.State != AnimalState.Flee && Math.Abs(d.X - x) < radius * 0.8f && Math.Abs(d.Y - y) < 40);
+        || Animals.Any(d => d.Fights && d.State != AnimalState.Flee && Math.Abs(d.X - x) < radius * 0.8f && Math.Abs(d.Y - y) < 40);
 
     private void UpdateRabbit(Animal a, float dt)
     {

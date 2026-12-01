@@ -68,8 +68,9 @@ internal sealed class ControlPanel : Form
     private readonly ListView _fighterList = new() { View = View.Details, FullRowSelect = true, HideSelection = false, MultiSelect = false, Height = 190, Dock = DockStyle.Top };
     private readonly TextBox _rename = new() { Width = 140, MaxLength = 16 };
     private readonly Label _fighterInfo = new() { AutoSize = true, MaximumSize = new Size(560, 0) };
-    private readonly ComboBox _hat = Dropdown(), _armor = Dropdown(), _cape = Dropdown(), _trait = Dropdown();
+    private readonly ComboBox _hat = Dropdown(), _armor = Dropdown(), _cape = Dropdown(), _trait = Dropdown(), _style = Dropdown();
     private readonly CheckBox _autoGear = new() { Text = "Dress automatically in the best gear it has unlocked", AutoSize = true };
+    private readonly CheckBox _robot = new() { Text = "Robot body (needs the sci-fi set switched on)", AutoSize = true };
     private string? _selectedFighter;
 
     // betting tab
@@ -93,7 +94,7 @@ internal sealed class ControlPanel : Form
         Text = "Stickman Battles";
         Font = new Font("Segoe UI", 9f);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(640, 600);
+        ClientSize = new Size(720, 620);
         MinimumSize = new Size(560, 480);
         ShowInTaskbar = true;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -109,7 +110,7 @@ internal sealed class ControlPanel : Form
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(6), WrapContents = true };
         footer.Controls.Add(new Label
         {
-            AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(620, 0),
+            AutoSize = true, ForeColor = Color.DimGray, MaximumSize = new Size(700, 0),
             Text = "Hotkeys: Ctrl+Alt+S this window · M mute · I interact (grab, throw, cheer) · L leaderboard · P pause · H hide · Q quit",
         });
         footer.Controls.Add(Btn("Open data folder", () => _host.OpenFolder()));
@@ -235,21 +236,43 @@ internal sealed class ControlPanel : Form
         p.Controls.Add(Note("Ledges need room to climb, so they appear with the half or whole screen arena (or a tall strip)."));
 
         p.Controls.Add(Heading("Events and extras"));
+        p.Controls.Add(Choice("God hand", Enum.GetValues<HandTool>().Select(t => (Game.Describe(t), t)).ToArray(), s => s.Hand, (s, v) => s.Hand = v));
         p.Controls.Add(Choice("Bosses", Rates, s => s.Bosses, (s, v) => s.Bosses = v));
         p.Controls.Add(Choice("Tournaments", Rates, s => s.Tournaments, (s, v) => s.Tournaments = v));
+        p.Controls.Add(Choice("Giants and dragons", Rates, s => s.WorldEvents, (s, v) => s.WorldEvents = v));
+        p.Controls.Add(Check("Magic: healers heal their friends, necromancers raise skeletons", s => s.Magic, (s, v) => s.Magic = v));
+        p.Controls.Add(Check("Taskbar events: now and then they raid the Start button, and they perk up when you plug in your charger", s => s.TaskbarEvents, (s, v) => s.TaskbarEvents = v));
+        p.Controls.Add(Check("Daily challenge (worth 50 points; shown under the leaderboard)", s => s.DailyChallenges, (s, v) => s.DailyChallenges = v));
+        p.Controls.Add(Check("Tiny kingdoms: winning teams build a village behind their castle (and the king's village grows in 1 vs 1)", s => s.Villages, (s, v) => s.Villages = v));
+        p.Controls.Add(Check("Alien invasions: a flying saucer drops off greys, gloopers, squidlings, star brutes, bugs, raptors, a cyclotitan or a pack of mites", s => s.Aliens, (s, v) => s.Aliens = v));
+        p.Controls.Add(Check("Horses: some fighters ride in, and lances joust", s => s.Mounts, (s, v) => s.Mounts = v));
+        p.Controls.Add(Check("Dynasties: old fighters retire and their heirs (Rex II, Rex III...) inherit gear, grudges and know-how", s => s.Dynasties, (s, v) => s.Dynasties = v));
+        p.Controls.Add(Check("Sci-fi set: plasma blades, laser guns, robot fighters, a robot boss and helper drones", s => s.SciFi, (s, v) => s.SciFi = v));
         p.Controls.Add(Check("Slow-motion knockouts", s => s.SlowMotion, (s, v) => s.SlowMotion = v));
         p.Controls.Add(Check("Ragdoll knockouts", s => s.Ragdolls, (s, v) => s.Ragdolls = v));
         p.Controls.Add(Check("War dogs (fighters sometimes bring one)", s => s.Companions, (s, v) => s.Companions = v));
         p.Controls.Add(Check("Birds, rabbits and cats wander through", s => s.Critters, (s, v) => s.Critters = v));
+        p.Controls.Add(Check("Treasure chests float down now and then", s => s.LootChests, (s, v) => s.LootChests = v));
+        p.Controls.Add(Heading("Fighting styles"));
+        p.Controls.Add(Check("Each fighter has a fighting style (duelist, brawler, fencer, berserker, guardian, acrobat) with its own stance and swings", s => s.FightingStyles, (s, v) => s.FightingStyles = v));
         p.Controls.Add(Heading("Personality"));
         p.Controls.Add(Check("Fighters have personalities (reckless, cowardly, show-off...) that change how they fight", s => s.Personalities, (s, v) => s.Personalities = v));
         p.Controls.Add(Check("Speech bubbles: taunts, celebrations and grudges", s => s.Taunts, (s, v) => s.Taunts = v));
         p.Controls.Add(Heading("Factions"));
         p.Controls.Add(Check("Team forts and raids (teams mode), and the king's banner (1 vs 1)", s => s.Forts, (s, v) => s.Forts = v));
+        p.Controls.Add(Check("Raiders roll out catapults, ballistas and battering rams", s => s.SiegeWeapons, (s, v) => s.SiegeWeapons = v));
+        p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(
             Btn("Start a raid", () => _host.Post(g => g.StartRaid())),
+            Btn("Drop a treasure chest", () => _host.Post(g => g.DropChest())),
             Btn("Summon a boss now", () => _host.Post(g => g.SummonBoss())),
+            Btn("Summon a giant", () => _host.Post(g => g.SummonGiant())),
+            Btn("Summon a dragon", () => _host.Post(g => g.SummonDragon())),
+            Btn("Summon a robot", () => _host.Post(g => g.SummonRobot())),
+            Btn("Raid the Start button", () => _host.Post(g => g.StartStartRaid())),
+            Btn("Alien invasion!", () => _host.Post(g => g.StartInvasion())),
+            Btn("Every kind of alien", () => _host.Post(g => g.InvadeWith(Enum.GetValues<AlienKind>()))),
             Btn("Start a tournament", () => _host.Post(g => g.StartTournament())),
             Btn("End tournament", () => _host.Post(g => g.EndTournament()))));
         p.Controls.Add(Row(
@@ -274,6 +297,7 @@ internal sealed class ControlPanel : Form
         p.Controls.Add(Check("Seasonal touches: snow settling, autumn leaves, spring flowers, summer fireflies", s => s.SeasonalTouches, (s, v) => s.SeasonalTouches = v));
         p.Controls.Add(Note("Rain puts fires out faster and snow slows everyone down a little."));
         p.Controls.Add(Heading("On screen"));
+        p.Controls.Add(Check("Announcer box that calls the action", s => s.Commentator, (s, v) => s.Commentator = v));
         p.Controls.Add(Check("Names, health bars and the score line", s => s.ShowHud, (s, v) => s.ShowHud = v));
         p.Controls.Add(Check("Damage numbers", s => s.ShowDamageNumbers, (s, v) => s.ShowDamageNumbers = v));
         p.Controls.Add(Check("Leaderboard (Ctrl+Alt+L)", s => s.ShowLeaderboard, (s, v) => s.ShowLeaderboard = v));
@@ -305,8 +329,8 @@ internal sealed class ControlPanel : Form
     {
         var p = Page();
         _fighterList.Dock = DockStyle.None;
-        _fighterList.Width = 580;
-        foreach (var (h, w) in new[] { ("Fighter", 90), ("Lv", 36), ("Wins", 48), ("Losses", 52), ("Parries", 56), ("Best streak", 74), ("Rival", 70), ("Personality", 80), ("Holding", 120) })
+        _fighterList.Width = 680;
+        foreach (var (h, w) in new[] { ("Fighter", 90), ("Lv", 36), ("Wins", 48), ("Losses", 52), ("Parries", 56), ("Best streak", 74), ("Rival", 70), ("Personality", 80), ("Style", 72), ("Holding", 120) })
             _fighterList.Columns.Add(h, w);
         _fighterList.SelectedIndexChanged += (_, _) =>
         {
@@ -330,6 +354,15 @@ internal sealed class ControlPanel : Form
             if (_loading || _selectedFighter == null || _trait.SelectedIndex < 0) return;
             var id = _selectedFighter; var trait = Game.AllTraits[_trait.SelectedIndex].ToString();
             _host.Post(g => { if (g.Save.Fighters.TryGetValue(id, out var r)) { r.Trait = trait; Renamed?.Invoke(); } });
+        };
+        p.Controls.Add(Row(Lbl("Style", 60), _style));
+        foreach (var st in Game.AllStyles) _style.Items.Add(Game.Describe(st));
+        _style.Width = 300;
+        _style.SelectedIndexChanged += (_, _) =>
+        {
+            if (_loading || _selectedFighter == null || _style.SelectedIndex < 0) return;
+            var id = _selectedFighter; var style = Game.AllStyles[_style.SelectedIndex].ToString();
+            _host.Post(g => { if (g.Save.Fighters.TryGetValue(id, out var r)) { r.Style = style; Renamed?.Invoke(); } });
         };
         p.Controls.Add(Heading("Gear (pick anything to award it)"));
         p.Controls.Add(Row(Lbl("Hat", 60), _hat));
@@ -359,6 +392,13 @@ internal sealed class ControlPanel : Form
                 _loading = true; _autoGear.Checked = false; _loading = false;
             };
         }
+        p.Controls.Add(_robot);
+        _robot.CheckedChanged += (_, _) =>
+        {
+            if (_loading || _selectedFighter == null) return;
+            var id = _selectedFighter; bool on = _robot.Checked;
+            _host.Post(g => { if (g.Save.Fighters.TryGetValue(id, out var r)) { r.Robot = on; Renamed?.Invoke(); } });
+        };
         _autoGear.CheckedChanged += (_, _) =>
         {
             if (_loading || _selectedFighter == null) return;
@@ -369,6 +409,9 @@ internal sealed class ControlPanel : Form
         p.Controls.Add(Row(
             Btn("Cheer them on", () => WithFighter((g, f) => g.Cheer(f))),
             Btn("Give them a war dog", () => WithFighter((g, f) => g.GivePet(f))),
+            Btn("Retire (heir takes over)", () => WithFighter((g, f) => g.Retire(f))),
+            Btn("Give them a horse", () => WithFighter((g, f) => g.GiveHorse(f))),
+            Btn("Give them a drone", () => WithFighter((g, f) => { if (g.Settings.SciFi) g.GiveDrone(f); })),
             Btn("Forget what it learned", () =>
             {
                 var id = _selectedFighter;
@@ -469,7 +512,7 @@ internal sealed class ControlPanel : Form
         _fighterList.Items.Clear();
         foreach (var f in snap.Fighters.OrderByDescending(f => f.Wins))
         {
-            var it = new ListViewItem(new[] { f.Shown, f.Level.ToString(), f.Wins.ToString(), f.Losses.ToString(), f.Parries.ToString(), f.BestStreak.ToString(), f.Rival ?? "", f.Trait, f.NowHolding ?? "(resting)" })
+            var it = new ListViewItem(new[] { f.Shown, f.Level.ToString(), f.Wins.ToString(), f.Losses.ToString(), f.Parries.ToString(), f.BestStreak.ToString(), f.Rival ?? "", f.Trait, f.Style, f.NowHolding ?? "(resting)" })
             {
                 Tag = f.Id, ForeColor = Color.FromArgb(f.Color.R, f.Color.G, f.Color.B), Selected = f.Id == _selectedFighter,
             };
@@ -516,7 +559,7 @@ internal sealed class ControlPanel : Form
     {
         foreach (Control c in root.Controls)
         {
-            if (c is CheckBox cb && cb != _autoGear)
+            if (c is CheckBox cb && cb != _autoGear && cb != _robot)
             {
                 if (cb.Text == "Sound on") cb.Checked = _s.SoundOn;
                 else if (cb.Text.StartsWith("Leaderboard")) cb.Checked = _s.ShowLeaderboard;
@@ -541,7 +584,9 @@ internal sealed class ControlPanel : Form
         Pick(_armor, GearSlot.Armor, f.Armor);
         Pick(_cape, GearSlot.Cape, f.Cape);
         _autoGear.Checked = f.AutoGear;
+        _robot.Checked = f.Robot;
         _trait.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllTraits, t => t.ToString() == f.Trait));
+        _style.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllStyles, t => t.ToString() == f.Style));
         _loading = false;
         ShowFighterInfo(snap);
     }
@@ -555,6 +600,7 @@ internal sealed class ControlPanel : Form
             + $"{f.Wins} wins, {f.Losses} losses, {f.Parries} parries, {f.Dodges} dodges · tournaments won {f.Tournaments}, bosses slain {f.BossKills}\n"
             + $"Best weapon so far: {f.BestWeapon} · has studied {f.Habits} opponents' habits"
             + (f.Rival != null ? $" · rival: {f.Rival}" : "") + "\n"
-            + $"Owns: {(owned.Length > 0 ? owned : "nothing yet")}";
+            + $"Owns: {(owned.Length > 0 ? owned : "nothing yet")}"
+            + (f.Ancestors.Length > 0 ? $"\nFamily ({f.FamilyWins + f.Wins} wins over {f.Generation} generations): " + string.Join(" · ", f.Ancestors) : "");
     }
 }
