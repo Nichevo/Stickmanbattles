@@ -31,6 +31,15 @@ public sealed partial class Game
     {
         if (f.Horse is not { } col) return;
         f.Horse = null;
+        if (f.Jeep)
+        {
+            f.Jeep = false;
+            var j = new Animal { Kind = AnimalKind.Jeep, X = f.X, Y = f.FloorY, FloorY = f.FloorY, Facing = f.Facing, Color = col, Life = 10, VX = f.WalkVX + f.KX * 0.5f };
+            j.Set(AnimalState.Idle);
+            Animals.Add(j);
+            AddText(bolt ? "bailed out!" : "knocked out of the jeep!", new Vec2(f.X, Ground - f.Y - f.Height - 10), 10, new Rgba(110, 125, 70), life: 1.2f);
+            return;
+        }
         var h = new Animal
         {
             Kind = AnimalKind.Horse, X = f.X, Y = f.FloorY, FloorY = f.FloorY, Facing = f.Facing, Color = col,
@@ -49,7 +58,7 @@ public sealed partial class Game
     /// <summary>Extra damage for hitting from a galloping horse. Lances (polearms) against another rider: a joust!</summary>
     private float ChargeBonus(Fighter att, Fighter def, Vec2 at)
     {
-        if (att.Horse == null || Math.Abs(att.WalkVX) < 40 || att.Weapon.Ranged) return 1f;
+        if (att.Horse == null || Math.Abs(att.WalkVX + att.KX) < 40 || att.Weapon.Ranged) return 1f;
         if (att.Weapon.Polearm && def.Horse != null)
         {
             AddText("JOUST!", at + new Vec2(0, -46), 12, att.Color, life: 1.1f);
@@ -57,6 +66,58 @@ public sealed partial class Game
         }
         if (att.Weapon.Polearm) { AddText("charge!", at + new Vec2(0, -44), 9, att.Color); return 1.25f; }
         return 1.12f;
+    }
+
+    public const float GallopMul = 2.4f;
+
+    /// <summary>
+    /// A melee rider doesn't trot up and trade blows: it wheels away to get room, then gallops flat out at
+    /// the enemy and strikes as it thunders past, then turns for another pass. Returns true while it's riding.
+    /// </summary>
+    private bool ChargeStep(Fighter f, Fighter t)
+    {
+        if (f.Horse == null || f.Weapon.Ranged || f.IsBoss || Math.Abs(t.Y - f.Y) > 30 * f.Size || f.PendingBlock > 0)
+        { f.ChargeMode = 0; return false; }
+        float dx = t.X - f.X, d = Math.Abs(dx);
+        int toward = dx >= 0 ? 1 : -1;
+        bool nearWall = f.X < 70 || f.X > Width - 70;
+        switch (f.ChargeMode)
+        {
+            case 0:
+                if (d < 150 && !nearWall) { f.ChargeMode = 2; f.ChargeDir = -toward; }       // too close: ride off to make room
+                else { f.ChargeMode = 1; f.ChargeDir = toward; StartCharge(f); }
+                break;
+            case 2:
+                if (d > 230 || nearWall && Math.Sign(f.X - Width / 2f) == f.ChargeDir) { f.ChargeMode = 1; f.ChargeDir = toward; StartCharge(f); }
+                break;
+            case 1:
+                // passed them (or hit the edge): turn and go again
+                if ((toward != f.ChargeDir && d > 70) || (f.ChargeDir < 0 ? f.X < 30 : f.X > Width - 30))
+                {
+                    f.ChargeMode = d < 230 ? 2 : 1; f.ChargeDir = f.ChargeMode == 2 ? -toward : toward;
+                    if (f.ChargeMode == 1) StartCharge(f);
+                }
+                break;
+        }
+        f.Facing = f.ChargeDir;
+        float speed = f.ChargeMode == 1 ? GallopMul : 1.6f;
+        f.WalkVX = f.ChargeDir * f.WalkSpeed * speed;
+        if (f.ChargeMode == 1 && _rng.NextDouble() < 0.25) Dust(f.X - f.ChargeDir * 18 * f.Size, Ground - f.FloorY, 0.6f);
+        // strike as we come into reach (keep the horse's momentum through the swing)
+        if (f.ChargeMode == 1 && !f.ChargeStruck && toward == f.ChargeDir && d <= f.Reach * 1.15f && f.State == FState.Idle)
+        {
+            f.ChargeStruck = true;
+            StartAttack(f, f.Weapon.Polearm || _rng.NextDouble() < 0.5 ? AttackKind.Quick : AttackKind.Normal, 0.6f);
+            f.KX = f.WalkVX;
+        }
+        return true;
+    }
+
+    private void StartCharge(Fighter f)
+    {
+        f.ChargeStruck = false;
+        if (_rng.NextDouble() < 0.35) AddText("CHARGE!", new Vec2(f.X, Ground - f.Y - f.Height - 24), 10, f.Color, life: 1.0f);
+        if (_rng.NextDouble() < 0.3) Emit(SoundKind.Jump, 0.3f, f.X);
     }
 
     private void UpdateHorse(Animal h, float dt)

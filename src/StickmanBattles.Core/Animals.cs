@@ -1,6 +1,6 @@
 namespace StickmanBattles.Core;
 
-public enum AnimalKind { Dog, Bird, Rabbit, Cat, Skeleton, Drone, Horse }
+public enum AnimalKind { Dog, Bird, Rabbit, Cat, Skeleton, Drone, Horse, Jeep, MechSuit }
 public enum AnimalState { Idle, Run, Bite, Hurt, Flee, Fly }
 
 /// <summary>

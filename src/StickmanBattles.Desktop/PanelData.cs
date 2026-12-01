@@ -11,12 +11,18 @@ internal sealed record PanelSnapshot(
     BetRow[] Bets,
     int Points, int BestPoints, int Rounds, int TournamentsHeld, int BossesSlain,
     bool BetsOpen, (string Id, string Name, float Odds)[] Choices, string? OpenBet,
-    string Status, bool Paused, bool Muted);
+    string Status, bool Paused, bool Muted,
+    EventRow[] Events, LegendRow[] Legends);
+
+internal sealed record EventRow(string Key, float? Next, int Count, DateTime? Last, bool Allowed, bool Going);
+
+internal sealed record LegendRow(string Key, string Name, string Title, string Kind, string Ability, int Seen, int Beaten, int KOs, string LastBeatenBy, DateTime? LastSeen);
 
 internal sealed record FighterRow(
     string Id, string Shown, Rgba Color, int Level, int Xp, int XpForNext, int Wins, int Losses, int Parries, int Dodges,
     int BestStreak, int Tournaments, int BossKills, string? Rival, string Hat, string Armor, string Cape, string[] Owned,
-    bool AutoGear, string BestWeapon, string? NowHolding, int Habits, string Trait, string Style, bool Robot, int Generation, string[] Ancestors, int FamilyWins);
+    bool AutoGear, string BestWeapon, string? NowHolding, int Habits, string Trait, string Style, bool Robot, int Generation, string[] Ancestors, int FamilyWins,
+    string Lineage, Genes Genes, string Match, Crest Crest, FamilyEntry[] Tree);
 
 internal sealed record ReignRow(string King, string KingName, string Weapon, DateTime Started, DateTime? Ended, int Survived, string EndedBy);
 
@@ -50,7 +56,8 @@ internal static class Snapshots
             string? rival = r.Rival is { } rv && save.Fighters.TryGetValue(rv, out var rr) ? rr.Shown : null;
             return new FighterRow(id, r.Shown, color, lvl, r.Xp, 25 * lvl * lvl, r.Wins, r.Losses, r.Parries, r.Dodges, r.BestStreak,
                 r.Tournaments, r.BossKills, rival, r.Hat, r.Armor, r.Cape, r.Owned.ToArray(), r.AutoGear, best,
-                holding.GetValueOrDefault(id), r.Reads.Count, r.Trait, r.Style, r.Robot, r.Generation, r.Ancestors.ToArray(), r.FamilyWins);
+                holding.GetValueOrDefault(id), r.Reads.Count, r.Trait, r.Style, r.Robot, r.Generation, r.Ancestors.ToArray(), r.FamilyWins,
+                Game.Lineage(r), r.Genes.Copy(), r.Match, Game.CrestOf(r, color), r.Tree.ToArray());
         }).ToArray();
         var reigns = save.Reigns.Select(r => new ReignRow(r.King, r.KingName, r.Weapon, r.Started, r.Ended, r.Survived, r.EndedBy)).ToArray();
         var bets = save.Bets.Select(b => new BetRow(b.When, b.PickName, b.Amount, b.Odds, b.Payout, b.Settled)).ToArray();
@@ -61,8 +68,19 @@ internal static class Snapshots
         if (g.ChallengeText is { } ch) status += $"\n{ch}  (worth {Game.ChallengeReward} points; {save.ChallengesCompleted} done so far)";
         var open = g.OpenBet;
         int version = save.Rounds * 31 + save.Bets.Count * 7 + save.Bets.Count(b => b.Settled) + renames * 1009 + save.Reigns.Count;
+        var events = Game.EventKinds.Select(k => new EventRow(k.Key, g.SecondsUntil(k.Key), save.EventCounts.GetValueOrDefault(k.Key),
+            save.EventLast.TryGetValue(k.Key, out var last) ? last : null, k.Enabled?.Invoke(g) ?? true, false)).ToArray();
+        var legends = Game.Legends.Select(l =>
+        {
+            var lr = save.Legends.GetValueOrDefault(l.Key);
+            return new LegendRow(l.Key, l.Name, l.Title, l.Kind switch
+            {
+                LegendKind.Hero => "Hero", LegendKind.Villain => "Villain", LegendKind.Beast => "Beast",
+                LegendKind.SuperHero => "Superhero", _ => "Supervillain",
+            }, l.Ability, lr?.Seen ?? 0, lr?.Beaten ?? 0, lr?.KOs ?? 0, lr?.LastBeatenBy ?? "", lr == null || lr.Seen == 0 ? null : lr.LastSeen);
+        }).ToArray();
         return new PanelSnapshot(version, settings.Clone(), fighters, reigns, bets, save.Points, save.BestPoints, save.Rounds,
             save.TournamentsHeld, save.BossesSlain, g.BetsOpen, g.BetChoices().ToArray(),
-            open == null ? null : $"{open.Amount} on {open.PickName} at {open.Odds:0.0}x", status, paused, muted);
+            open == null ? null : $"{open.Amount} on {open.PickName} at {open.Odds:0.0}x", status, paused, muted, events, legends);
     }
 }

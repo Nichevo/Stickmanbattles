@@ -34,6 +34,24 @@ public sealed class FighterRecord
     public string Family { get; set; } = "";
     public List<string> Ancestors { get; set; } = new();
     public int FamilyWins { get; set; }
+    /// <summary>Bloodlines (v5): what this fighter was born with, and who its parents were.</summary>
+    public Genes Genes { get; set; } = new();
+    public string ParentA { get; set; } = "";
+    public string ParentB { get; set; } = "";
+    public string ChildWord { get; set; } = "";      // "Son" or "Daughter", for "Son of Rex and Tilly"
+    /// <summary>The partner you picked in the Matchmaker for this fighter's next heir (fighter id), or "" to let them choose.</summary>
+    public string Match { get; set; } = "";
+    /// <summary>A second colour from the other parent: trims the cape and hat.</summary>
+    public string Accent { get; set; } = "";
+    [JsonIgnore] public Rgba? AccentColor
+    {
+        get
+        {
+            var p = Accent.Split(',');
+            return p.Length == 3 && byte.TryParse(p[0], out var r) && byte.TryParse(p[1], out var g) && byte.TryParse(p[2], out var b) ? new Rgba(r, g, b) : null;
+        }
+    }
+    public List<FamilyEntry> Tree { get; set; } = new();
     public int RetireAt { get; set; }
     public int GenStartFights { get; set; }
     /// <summary>Who this fighter has knocked out, and who has knocked it out (by fighter id).</summary>
@@ -94,6 +112,11 @@ public sealed class SaveData
     public int Version { get; set; } = 3;
     public int Rounds { get; set; }
     public int Points { get; set; } = 100;
+    /// <summary>How many times each event has happened, and when it last did.</summary>
+    public Dictionary<string, int> EventCounts { get; set; } = new();
+    public Dictionary<string, DateTime> EventLast { get; set; } = new();
+    /// <summary>The Hall of Legends: every legend that has turned up, and who beat them.</summary>
+    public Dictionary<string, LegendRecord> Legends { get; set; } = new();
     public int BestPoints { get; set; } = 100;
     public int TournamentsHeld { get; set; }
     public int BossesSlain { get; set; }
@@ -142,6 +165,8 @@ public sealed class SaveData
 
 public enum ArenaSize { Strip, Half, FullScreen }
 public enum TerrainMode { None, Generated, Windows, Both }
+public enum Hemisphere { Auto, North, South }
+public enum Backdrop { None, Colosseum, Castle, Trench, MoonBase, Auto }
 public enum EventRate { Off, Rare, Normal, Often }
 public enum Corner { TopLeft, TopRight }
 
@@ -175,8 +200,26 @@ public sealed class Settings
     public bool Building { get; set; } = true;
     /// <summary>Fighters have their own fighting styles (stance, swings and habits).</summary>
     public bool FightingStyles { get; set; } = true;
+    /// <summary>Draw fighters the old flat way (v4) instead of shaded and lit.</summary>
+    public bool ClassicLook { get; set; }
+    /// <summary>Use the old GDI+ renderer (slower, flat look) in case the new one has trouble on this PC.</summary>
+    public bool CompatRenderer { get; set; }
+    /// <summary>Which half of the world you're in, so the seasons are right (Auto guesses from the time zone).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Hemisphere Hemisphere { get; set; } = Hemisphere.Auto;
+    /// <summary>Optional arena backdrop behind the fighters (None keeps the arena see-through).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Backdrop Backdrop { get; set; } = Backdrop.None;
     /// <summary>Plasma blades, laser guns, robots and drones.</summary>
     public bool SciFi { get; set; } = true;
+    public bool Enchanted { get; set; } = true;
+    public bool Eras { get; set; } = true;
+    /// <summary>Legends: heroes and villains from history and myth, beasts and (original) superheroes.</summary>
+    public bool Legends { get; set; } = true;
+    /// <summary>Big hits, crashes and slams shake the arena.</summary>
+    public bool ScreenShake { get; set; } = true;
+    /// <summary>Skill stars over each fighter's name.</summary>
+    public bool ShowStars { get; set; } = true;
+    /// <summary>Replay the best knockout in a corner, in slow motion.</summary>
+    public bool InstantReplay { get; set; } = true;
     /// <summary>Some fighters ride in on horses; lances joust.</summary>
     public bool Mounts { get; set; } = true;
     /// <summary>Old fighters retire and their heirs take over, keeping the family's gear and grudges.</summary>
@@ -192,7 +235,9 @@ public sealed class Settings
     /// <summary>Now and then a flying saucer lands and its crew invades.</summary>
     public bool Aliens { get; set; } = true;
     /// <summary>How often a giant or a dragon turns up.</summary>
-    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate WorldEvents { get; set; } = EventRate.Rare;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate WorldEvents { get; set; } = EventRate.Normal;
+    /// <summary>Per-event rates (Off, Rare, Normal, Often) by event key. Missing keys follow the group settings.</summary>
+    public Dictionary<string, string> EventRates { get; set; } = new();
     public float Scale { get; set; } = 1.5f;
     public int StripHeight { get; set; } = 200;
     [JsonConverter(typeof(JsonStringEnumConverter))] public ArenaSize Arena { get; set; } = ArenaSize.Strip;
@@ -202,8 +247,8 @@ public sealed class Settings
     public bool SlowMotion { get; set; } = true;
     public bool Ragdolls { get; set; } = true;
     public bool SuddenDeath { get; set; } = true;
-    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate Bosses { get; set; } = EventRate.Rare;
-    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate Tournaments { get; set; } = EventRate.Rare;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate Bosses { get; set; } = EventRate.Normal;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate Tournaments { get; set; } = EventRate.Normal;
     public bool LevelBonuses { get; set; } = true;
     public bool FallDamage { get; set; } = true;
     /// <summary>Fighters sometimes bring a war dog along.</summary>
@@ -247,4 +292,40 @@ public sealed class Settings
     }
 
     public Settings Clone() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this, Options), Options)!;
+}
+
+public sealed class LegendRecord
+{
+    public int Seen { get; set; }
+    public int Beaten { get; set; }
+    public int KOs { get; set; }                 // fighters they knocked out
+    public string LastBeatenBy { get; set; } = "";
+    public DateTime LastSeen { get; set; }
+}
+
+/// <summary>Inherited strengths. 1.0 is average; each runs roughly 0.9 to 1.12.</summary>
+public sealed class Genes
+{
+    public float Strength { get; set; } = 1;   // damage
+    public float Toughness { get; set; } = 1;  // health
+    public float Speed { get; set; } = 1;      // footwork
+    public float Reach { get; set; } = 1;      // arm length
+    public float Reflex { get; set; } = 1;     // parry timing and reactions
+    public List<string> Gifts { get; set; } = new();
+    public List<string> Flaws { get; set; } = new();
+
+    public Genes Copy() => new() { Strength = Strength, Toughness = Toughness, Speed = Speed, Reach = Reach, Reflex = Reflex, Gifts = new(Gifts), Flaws = new(Flaws) };
+}
+
+/// <summary>One generation in a family tree.</summary>
+public sealed class FamilyEntry
+{
+    public string Name { get; set; } = "";
+    public string ParentA { get; set; } = "";
+    public string ParentB { get; set; } = "";
+    public int Wins { get; set; }
+    public int Losses { get; set; }
+    public int Level { get; set; }
+    public List<string> Gifts { get; set; } = new();
+    public List<string> Flaws { get; set; } = new();
 }

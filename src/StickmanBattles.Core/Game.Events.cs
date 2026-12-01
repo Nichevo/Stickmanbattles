@@ -48,7 +48,7 @@ public sealed partial class Game
             AddText("SUDDEN DEATH!", new Vec2(Width / 2, Ground - 150), 16, new Rgba(200, 20, 20), life: 2.2f);
             Emit(SoundKind.Bell, 0.6f);
         }
-        if (Boss != null && Boss.Alive && Boss.BossKind != BossKind.Dragon && Time - _bossSince > 100 && Boss.State == FState.Idle)
+        if (Boss != null && Boss.Alive && Boss.BossKind is not (BossKind.Dragon or BossKind.Tank) && Time - _bossSince > 100 && Boss.State == FState.Idle)
         {
             AddText($"{Boss.Shown} gets bored and stomps off.", new Vec2(Boss.X, Ground - Boss.Y - 150), 11, Boss.Color, life: 2.5f);
             Fighters.Remove(Boss);
@@ -61,13 +61,9 @@ public sealed partial class Game
     /// <summary>After a knockout: maybe start a boss fight or a tournament. True if a tournament took over.</summary>
     private bool MaybeStartEvent()
     {
+        // Bosses and monsters are on the event clock (see Game.Schedule); a queued tournament starts here, between fights.
         _kosSinceEvent++;
-        if (_kosSinceEvent < 6 || Boss != null) return false;
-        double tChance = Settings.Tournaments switch { EventRate.Rare => 0.02, EventRate.Normal => 0.05, EventRate.Often => 0.1, _ => 0 };
-        double bChance = Settings.Bosses switch { EventRate.Rare => 0.03, EventRate.Normal => 0.07, EventRate.Often => 0.14, _ => 0 };
-        if (_rng.NextDouble() < tChance && StartTournament()) { _kosSinceEvent = 0; return true; }
-        if (_rng.NextDouble() < bChance && SummonBoss()) _kosSinceEvent = 0;
-        else if (Settings.WorldEvents != EventRate.Off && _rng.NextDouble() < bChance * 0.4 && (_rng.Next(2) == 0 ? SummonGiant() : SummonDragon())) _kosSinceEvent = 0;
+        if (_tournamentQueued && Boss == null && Saucer == null && StartTournament()) { _tournamentQueued = false; _kosSinceEvent = 0; return true; }
         return false;
     }
 

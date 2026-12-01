@@ -21,4 +21,7 @@
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <ProjectReference Include="..\StickmanBattles.Core\StickmanBattles.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\StickmanBattles.Render\StickmanBattles.Render.csproj" />
+  </ItemGroup>
 </Project>

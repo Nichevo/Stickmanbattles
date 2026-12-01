@@ -91,7 +91,7 @@ public sealed partial class Game
     /// <summary>Drops a crate with a random weapon (and maybe shield) from the top of the arena.</summary>
     public void DropWeapon(float x)
     {
-        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi) });
+        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras) });
     }
 
     private void UpdatePickups(float dt)
@@ -146,7 +146,7 @@ public sealed partial class Game
             int away = p.X < f.X ? 1 : -1;
             f.FlushDecisions(Learning);
             f.SetState(FState.Dodge, 0.22f);
-            f.Rolling = false;
+            f.Rolling = false; f.Ducking = false; f.ClearAilments();
             f.KX = away * 300;
             f.FlinchCooldown = 3;
             AddText(_rng.Next(3) switch { 0 => "!", 1 => "eek!", _ => "watch it!" }, new Vec2(f.X, Ground - f.Y - f.Height - 20), 9, f.Color);

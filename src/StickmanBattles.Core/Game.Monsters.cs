@@ -1,11 +1,10 @@
 namespace StickmanBattles.Core;
 
-public enum BossKind { Brute, Giant, Dragon, Robot, Alien }
+public enum BossKind { Brute, Giant, Dragon, Robot, Alien, Tank, Tentacle }
 
 /// <summary>Rare world events: a giant or a dragon that everyone has to team up against.</summary>
 public sealed partial class Game
 {
-    private float _monsterTimer = 240;
 
     private Fighter NewBoss(string name, Rgba color, Loadout loadout, BossKind kind, float size, float hp)
     {
@@ -72,19 +71,9 @@ public sealed partial class Game
     private void UpdateMonsters(float dt)
     {
         UpdateRobotBoss(dt);
+        UpdatePlanes(dt);
         UpdateInvasion(dt);
-        if (Settings.WorldEvents != EventRate.Off && CanSummon && Time > 60)
-        {
-            _monsterTimer -= dt * (Settings.WorldEvents switch { EventRate.Rare => 0.5f, EventRate.Often => 2f, _ => 1f });
-            if (_monsterTimer <= 0)
-            {
-                _monsterTimer = _rng.Range(300f, 600f);
-                int pick = _rng.Next(4);
-                if (pick == 3 && StartInvasion()) { }
-                else if (pick == 2 && SummonRobot()) { }
-                else if (pick == 0 || !SummonDragon()) SummonGiant();
-            }
-        }
+        UpdateSchedule(dt);
     }
 
     /// <summary>The giant's heavy blow lands: a shockwave knocks everyone nearby off their feet.</summary>

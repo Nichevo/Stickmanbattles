@@ -7,13 +7,41 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
-![Fighting styles, plasma blades, robots, a drone and riders on horseback](docs/v4-showcase.gif)
+![A highwayman villain and a bronze hoplite who came to help](docs/v5-legends.gif)
 
-![An alien invasion: every kind of invader at once](docs/v4-aliens.gif)
+![A tank rolls in while a biplane drops bombs](docs/v5-tank.gif)
+
+![The desktop kraken](docs/v5-kraken.gif)
+
+## New in v5
+
+* **New look:** shaded, lit fighters with metal sheen and soft shadows (switch back to the classic flat look any time),
+  and an optional backdrop (colosseum, castle walls, trenches, moon base, or one that changes with the action). It stays see-through by default.
+* **Enchanted weapons:** frost blade (three hits freeze), vine whip (roots), storm hammer (chain lightning), sun spear (blinding burst),
+  shadow daggers (blink behind you) and the meteor staff.
+* **Weapons from other eras:** musket, revolver, bolt-action rifle, trench club, stick grenades, drum SMG, flamethrower, bazooka,
+  modern rifle, service pistol and baton. Magazines, reloads, bursts, muzzle flash and brass, but no gore.
+* **Armour sets:** knight, samurai, viking, rune and starsteel. Wearing a full set gives a bonus, and armour gets scuffed and cracked as it takes hits.
+* **Vehicles:** a tank that has to be hit in the hatch or the back, biplanes that drop crates or bombs (the god hand can swat them),
+  jeeps, and mech suits that a fighter climbs into.
+* **Legends, 20 of them:** heroes (a hoplite, a strongman, a runner, a samurai, a jarl, a musketeer, a gunslinger) drop in to help or spar.
+  Villains (a pirate captain and crew, a mummy king, a highwayman), mythic beasts (cyclops, hydra, minotaur, gorgon) and
+  supervillains come to fight, sometimes with a hero or superhero turning up to help. Every one has its own moves, and they're all our own characters.
+* **Smarter fighters:** badly hurt fighters sometimes run off to catch their breath (and can get caught), they bait each other,
+  the best chain three-hit combos, and skill stars show who's good. Fewer backward rolls, more ducks, vaults and sidesteps.
+  They climb your windows now, including big ones.
+* **Bloodlines:** a retiring fighter's heir is the child of two fighters ("Brann, son of Rex and Tilly"), inheriting a blend of strength,
+  toughness, speed, reach and reflexes, plus gifts and flaws. You can play matchmaker, and each family's crest gets grander over the generations.
+* **Crazy extras:** the desktop kraken (tentacles that grab and fling), time rifts (everyone re-armed from two eras at once),
+  boss wars (two bosses, each fighting for a team), an instant replay of the best knockout, screen shake, and fighters who ride along,
+  wobble or get flung off when you drag the window they're standing on.
+* **Horses charge** at a gallop. **Animals** come less often but look and act better (cats stalk birds).
+* **Events tab:** every event has its own setting, shown as roughly how often it happens ("about 2 an hour"), when it's next due,
+  how many times you've seen it, and a **Now** button.
 
 ## Run it
 
-1. Unzip `StickmanBattles-v4-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v5-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
 2. The settings window opens the first time. After that, **click the stickman icon in the system tray**
@@ -43,12 +71,17 @@ records, kings and bets live in `%AppData%\StickmanBattles\`.
   and tournaments happen, slow-motion and ragdoll knockouts, war dogs, birds, rabbits and cats, personalities and
   speech bubbles, and team forts with raids. Buttons to start a raid, summon a boss, start or end a tournament, drop a
   weapon crate, add a fighter, roll new ledges, and pause.
-* **Display:** weather (follow the seasons, always clear, rain, thunderstorms, snow, or none), night on your PC's
+* **Display:** the look (v5 shaded or classic flat, backdrop, screen shake, skill stars, instant replay, compatibility renderer), your hemisphere for the seasons, weather (follow the seasons, always clear, rain, thunderstorms, snow, or none), night on your PC's
   clock, seasonal touches, names and health bars, damage numbers, the leaderboard (on or off, which corner, with or without
   kings), frame rate, and whether they react to your mouse and typing.
+* **Events:** every event on its own: off, rare, now and then, or often, each shown in times per hour, with when it's next due,
+  how often you've seen it, and a button to start it now.
 * **Sound:** on/off and volume. Sound starts quiet (20%) and Ctrl+Alt+M mutes it any time.
 * **Fighters:** every fighter's record and personality. Rename them, change their personality, **award any hat, armour or cape**, let them dress
   themselves in the best gear they've unlocked, cheer them on, give them a war dog, or wipe what one has learned.
+* **Family:** each fighter's crest, parents, inherited strengths, gifts and flaws, the whole family tree, and the Matchmaker
+  to choose who the next heir will be with.
+* **Legends:** the Hall of Legends: every legend, how often they've turned up, who beat them, and a button to summon any of them.
 * **Betting:** you start with 100 points. When a fight starts, bet on who scores the next knockout; the odds
   come from records, levels and current health. You get a point for every knockout you watch, and if you go
   broke a kind stranger tops you up.

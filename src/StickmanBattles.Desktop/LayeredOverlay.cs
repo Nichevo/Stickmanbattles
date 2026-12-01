@@ -24,6 +24,8 @@ internal sealed class LayeredOverlay : IDisposable
     private IntPtr _screenDc, _memDc, _dib, _oldBitmap;
     private Bitmap? _bitmap;
     public Graphics Graphics { get; private set; } = null!;
+    /// <summary>The DIB's pixels (premultiplied BGRA, top-down), for renderers that draw straight into memory.</summary>
+    public IntPtr Bits { get; private set; }
 
     public LayeredOverlay(WndProc proc, int x, int y, int width, int height)
     {
@@ -65,6 +67,7 @@ internal sealed class LayeredOverlay : IDisposable
         _dib = CreateDIBSection(_memDc, ref bmi, 0, out var bits, IntPtr.Zero, 0);
         if (_dib == IntPtr.Zero) throw new InvalidOperationException("CreateDIBSection failed");
         _oldBitmap = SelectObject(_memDc, _dib);
+        Bits = bits;
 
         // GDI+ draws straight into the DIB's memory; premultiplied alpha is what UpdateLayeredWindow wants.
         _bitmap = new Bitmap(Width, Height, Width * 4, PixelFormat.Format32bppPArgb, bits);

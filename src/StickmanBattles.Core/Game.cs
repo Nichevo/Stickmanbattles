@@ -122,6 +122,7 @@ public sealed partial class Game
         }
         if (string.IsNullOrWhiteSpace(rec.DisplayName)) rec.DisplayName = nick;
         EnsureTrait(rec);
+        EnsureGenes(rec);
         EnsureStyle(rec);
         // Brains from an older version with fewer moves can't be reused.
         if (rec.Brain.Q.Values.Any(q => q.Length != Brain.ActionCount)) rec.Brain = new BrainData();
@@ -133,7 +134,7 @@ public sealed partial class Game
         var rec = RecordFor(rosterIndex);
         GearCatalog.UnlockForLevel(rec);
         var brain = new Brain(rec.Brain, new Random(_rng.Next()));
-        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null, Settings.SciFi))
+        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras))
         {
             LevelBonuses = Settings.LevelBonuses,
         };
@@ -164,8 +165,10 @@ public sealed partial class Game
     public bool Enemies(Fighter a, Fighter b)
     {
         if (a == b) return false;
+        if (a.Ally || b.Ally) { var o = a.Ally ? b : a; return !o.Ally && o.IsBoss; }
+        if (BossWarEnemies(a, b) is { } bw) return bw;
         if (a.IsBoss || b.IsBoss) return a.IsBoss != b.IsBoss;
-        if (Boss != null && Boss.Alive) return false; // everyone teams up against the boss
+        if (((Boss != null && Boss.Alive) || KrakenOn) && !(BossWar && Mode == GameMode.Teams && Tournament == null)) return false; // everyone teams up against the boss
         if (Truce || InvasionOn) return false;   // everyone together against the invaders
         return a.Team != b.Team;
     }
@@ -196,7 +199,10 @@ public sealed partial class Game
         Time += dt;
 
         foreach (var f in Fighters.ToArray())
-            if (f.IsBoss && f.BossKind == BossKind.Dragon) UpdateDragon(f, dt); else { UpdateFighter(f, dt); RecordTrail(f); }
+            if (f.IsBoss && f.BossKind == BossKind.Dragon) UpdateDragon(f, dt);
+            else if (IsTank(f)) UpdateTank(f, dt);
+            else if (f.IsBoss && f.BossKind == BossKind.Tentacle) UpdateTentacleFull(f, dt);
+            else { UpdateFighter(f, dt); RecordTrail(f); }
         Separate();
         UpdatePickups(dt);
         UpdateProjectiles(dt);
@@ -212,6 +218,11 @@ public sealed partial class Game
         UpdateTaskbar(dt);
         UpdateCommentary(dt);
         UpdateEvents(dt);
+        UpdateLegendVisits();
+        UpdateTimeRift(dt);
+        RecordReplay(dt);
+        UpdateDelayedShots();
+        Shake = Math.Max(0, Shake - realDt * 1.5f);
     }
 
     private Fighter? FindTarget(Fighter f)
@@ -240,7 +251,14 @@ public sealed partial class Game
         f.FlinchCooldown -= dt;
         f.SayCooldown -= dt;
         if (!f.SaidHurt && f.Alive && f.Hp < f.MaxHp * 0.35f) OnHurt(f, f.LastHitBy);
+        if (!f.SecondWindUsed && f.Alive && f.Hp < f.MaxHp * 0.2f && f.G?.Gifts.Contains("Second wind") == true)
+        {
+            f.SecondWindUsed = true;
+            f.Hp += f.MaxHp * 0.2f;
+            AddText("second wind!", new Vec2(f.X, Ground - f.Y - f.Height - 14), 10, new Rgba(60, 190, 70), life: 1.2f);
+        }
         f.FlankCooldown -= dt;
+        f.PerchCooldown -= dt;
         UpdateStamina(f, dt);
         f.TickDecisions(dt, Learning);
         if (f.InspiredUntil > 0 && f.InspiredUntil < Time) f.InspiredUntil = 0;
@@ -255,6 +273,7 @@ public sealed partial class Game
             return;
         }
         if (f.State == FState.Grabbed) { f.WalkVX = 0; return; } // the mouse moves it
+        if ((f.Legend != null || f.FrogUntil > 0) && LegendOverride(f, dt)) return;
 
         if (f.OnFire(Time))
         {
@@ -275,8 +294,16 @@ public sealed partial class Game
             // Reloading is slower on the move (but archers can still back off while they do it).
             bool moving = Math.Abs(f.WalkVX) > 1 || f.State == FState.Dodge || f.Airborne;
             f.ReloadLeft -= moving ? dt * 0.6f : dt;
-            if (f.ReloadLeft <= 0) f.Loaded = true;
+            if (f.ReloadLeft <= 0)
+            {
+                f.Loaded = true;
+                if (f.AmmoFor == f.Weapon && f.Ammo <= 0) f.Ammo = f.Weapon.Mag;
+            }
         }
+        UpdateBurst(f, dt);
+        UpdateMechPilot(f, dt);
+        UpdateLegend(f, dt);
+        UpdateAilments(f, dt);
 
         f.WalkVX = 0;
         f.HopY = 0;
@@ -290,7 +317,12 @@ public sealed partial class Game
                 break;
 
             case FState.Idle:
-                if (f.Airborne) break; // no decisions mid-jump
+                if (f.Airborne || f.ClimbTop >= 0) break; // no decisions mid-jump or mid-climb
+                if (PerchStep(f, t)) break;
+                if (t != null && ChargeStep(f, t)) break;
+                if (t != null && ShadowStep(f, t)) break;
+                if (t != null && HealRetreatStep(f, t, dt)) break;
+                if (t != null && BaitStep(f, t)) break;
                 if (StartRaidStep(f, dt)) break;
                 if (RaidStep(f, t, dt)) break;
                 if (t == null) { f.CurrentAction = FAction.Hold; f.PendingBlock = 0; WanderHome(f); break; }
@@ -369,7 +401,7 @@ public sealed partial class Game
                 break;
 
             case FState.Dodge:
-                f.HopY = MathF.Sin(MathF.PI * MathUtil.Clamp01(f.StateTime / f.StateDur)) * (f.Rolling ? 10 : 7);
+                f.HopY = f.Ducking ? 0 : MathF.Sin(MathF.PI * MathUtil.Clamp01(f.StateTime / f.StateDur)) * (f.Rolling ? 10 : 7);
                 if (f.StateTime >= f.StateDur) EnterIdle(f);
                 break;
 
@@ -397,13 +429,14 @@ public sealed partial class Game
         float oldX = f.X;
         f.X += (f.WalkVX * WeatherWalkMul + f.KX + (f.Airborne ? f.JumpVX : 0)) * dt;
         BlockByBarricades(f, oldX);
-        f.KX *= MathF.Exp(-7f * dt);
+        f.KX *= MathF.Exp((f.Horse != null && f.ChargeMode == 1 ? -1.5f : -7f) * dt);   // a galloping horse carries on through the swing
         if (clamp)
         {
             if (f.X < 12) { f.X = 12; f.KX = Math.Max(0, f.KX); f.JumpVX = Math.Max(0, f.JumpVX) * 0.5f; }
             if (f.X > Width - 12) { f.X = Width - 12; f.KX = Math.Min(0, f.KX); f.JumpVX = Math.Min(0, f.JumpVX) * 0.5f; }
         }
         if (f.State == FState.Leap) return; // the leap sets Y itself
+        if (f.ClimbTop >= 0 && Climb(f, dt)) return;
 
         if (f.Airborne)
         {
@@ -530,13 +563,7 @@ public sealed partial class Game
         }
         var n = Platforms[next];
         if (n.Height > c.Height + 5)
-        {
-            float landX = Math.Clamp(f.X, n.Left + 14, n.Right - 14);
-            if (n.Width < 30) landX = n.Center;
-            float takeoff = Math.Clamp(landX, Math.Max(c.Left + 4, 12), Math.Min(c.Right - 4, Width - 12));
-            if (Math.Abs(f.X - takeoff) > 8) f.WalkVX = Math.Sign(takeoff - f.X) * f.WalkSpeed * 1.1f;
-            else Jump(f, landX, n.Height);
-        }
+            GoUp(f, c, n);
         else
         {
             // Drop down: walk off the edge closest to where we want to land.
@@ -558,12 +585,13 @@ public sealed partial class Game
             case FAction.Advance:
                 if (TryFlank(f, t)) break;
                 if (!sameLevel && !f.Weapon.Ranged && Navigate(f, t)) break;
-                float want = f.Weapon.Ranged ? 280 : f.Reach * 0.85f;
+                float want = f.Weapon.MaxRange > 0 ? f.Weapon.MaxRange * 0.7f : f.Weapon.Ranged ? 280 : f.Reach * 0.85f;
                 float oppReach = t.Reach;
                 if (!f.Weapon.Ranged && f.Reach > oppReach + 15)
                     want = Math.Min(f.Reach * 0.95f, oppReach + 15); // stay just outside their reach
                 // Melee fighters sprint at an archer who is reloading.
-                float sprint = t.Weapon.Ranged && !f.Weapon.Ranged ? (t.Loaded ? 1.3f : 1.5f) : 1f;
+                bool closer = !f.Weapon.Ranged || f.Weapon.MaxRange > 0;   // melee, or a gun that only works up close
+                float sprint = t.Healing ? 1.35f : t.Weapon.Ranged && t.Weapon.MaxRange <= 0 && closer ? (t.Loaded ? 1.3f : 1.5f) : 1f;
                 if (d > want) f.WalkVX = f.Facing * f.WalkSpeed * sprint;
                 else f.DecisionTimer = Math.Min(f.DecisionTimer, 0.05f);
                 break;
@@ -586,7 +614,7 @@ public sealed partial class Game
         int away = -f.Facing;
         foreach (var p in Platforms)
         {
-            if (p.Height <= cur.Height + 40 || !Navigator.CanHop(cur, p)) continue;
+            if (p.Height <= cur.Height + 40 || p.Height > cur.Height + Navigator.MaxJumpUp || !Navigator.CanHop(cur, p)) continue;
             // The ledge must be reachable just behind us (or overhead), not past the enemy.
             float landX = Math.Clamp(f.X + away * 30, p.Left + 14, p.Right - 14);
             if (Math.Abs(landX - f.X) > 90 || Math.Sign(landX - t.X) != Math.Sign(f.X - t.X)) continue;
@@ -627,6 +655,7 @@ public sealed partial class Game
             if (!a.Targetable || !b.Targetable || !Enemies(a, b)) continue; // teammates may overlap
             if ((a.State == FState.Dodge && a.Rolling) || a.State == FState.Leap
                 || (b.State == FState.Dodge && b.Rolling) || b.State == FState.Leap) continue; // rolls and leaps pass
+            if ((a.Horse != null && a.ChargeMode == 1) || (b.Horse != null && b.ChargeMode == 1)) continue; // so does a galloping horse
             if (Math.Abs(a.Y - b.Y) > 30) continue;
             float dx = b.X - a.X;
             float overlap = 16 * (a.Size + b.Size) / 2 + 2 - Math.Abs(dx);
@@ -692,18 +721,20 @@ public sealed partial class Game
         float reach = f.Reach;
         var valid = new bool[Brain.ActionCount];
         // Archers never walk toward a fighter that is already close.
-        valid[(int)FAction.Advance] = ranged ? d > 330 : d > 22 * f.Size || !sameLevel;
+        float maxR = f.Weapon.MaxRange;
+        valid[(int)FAction.Advance] = maxR > 0 ? d > maxR * 0.75f : ranged ? d > 330 : d > 22 * f.Size || !sameLevel;
         valid[(int)FAction.Retreat] = !cornered;
         valid[(int)FAction.Hold] = true;
-        valid[(int)FAction.Attack] = ranged ? f.Loaded : sameLevel && d <= reach * 1.05f;
-        valid[(int)FAction.Quick] = ranged ? f.Loaded && f.Weapon.Special != WeaponSpecial.Lightning : sameLevel && d <= reach * 0.95f;
-        valid[(int)FAction.Heavy] = ranged ? f.Loaded : sameLevel && d <= reach * 1.08f && f.Stamina >= StaminaCost(AttackKind.Heavy);
+        valid[(int)FAction.Attack] = ranged ? f.Loaded && (maxR <= 0 || d < maxR) : sameLevel && d <= reach * 1.05f;
+        valid[(int)FAction.Quick] = ranged ? f.Loaded && f.Weapon.Special is not (WeaponSpecial.Lightning or WeaponSpecial.Meteor) && (maxR <= 0 || d < maxR) : sameLevel && d <= reach * 0.95f;
+        valid[(int)FAction.Heavy] = ranged ? f.Loaded && (maxR <= 0 || d < maxR) : sameLevel && d <= reach * 1.08f && f.Stamina >= StaminaCost(AttackKind.Heavy);
         valid[(int)FAction.Kick] = sameLevel && d <= Fighter.KickReach * f.Size + 4;
         valid[(int)FAction.Bash] = sameLevel && f.Shield != null && d <= 42 * f.Size;
         valid[(int)FAction.Block] = true;
         // Against a wall the only way out is a (rare) roll past them; otherwise a quick backstep.
         // A backstep can't outrun an arrow, so against shots only a roll counts.
-        bool needRoll = cornered || threat == 3;
+        // Shots are ducked under (or stepped away from), not rolled through.
+        bool needRoll = cornered && threat != 3;
         valid[(int)FAction.Dodge] = (needRoll ? f.RollCooldown <= 0 && f.Stamina >= 22 : f.DodgeCooldown <= 0) && f.Stamina >= 8;
         // A plunge: jump down onto someone below for extra damage.
         bool plunge = !ranged && !t.Airborne && t.Y < f.Y - 20 && d < 200 && d > 20;
@@ -740,8 +771,13 @@ public sealed partial class Game
         if (threat == 0) bias[(int)FAction.Block] -= b * 0.5;
         TraitBias(f, t, bias, ranged);
         StyleBias(f, bias, ranged);
+        LedgeBias(f, t, bias);
+        if (f.G?.Flaws.Contains("Hot-headed") == true) { bias[(int)FAction.Attack] += 0.2; bias[(int)FAction.Hold] -= 0.2; bias[(int)FAction.Block] -= 0.1; }
+        if (t.Healing) { bias[(int)FAction.Advance] += 0.7; bias[(int)FAction.Attack] += 0.3; bias[(int)FAction.Retreat] -= 0.5; }
         if (f.Record.Rival == t.Name) { bias[(int)FAction.Attack] += 0.15; bias[(int)FAction.Heavy] += 0.15; bias[(int)FAction.Advance] += 0.1; }
         if (!sameLevel && !ranged) bias[(int)FAction.Advance] += 0.5;
+        // A short-range gun (the flamethrower) has to walk in to use it, whatever the other side holds.
+        if (f.Weapon.MaxRange > 0 && d > f.Weapon.MaxRange * 0.8f) { bias[(int)FAction.Advance] += 1.2; bias[(int)FAction.Hold] -= 0.6; bias[(int)FAction.Retreat] -= 0.6; }
         if (plunge) bias[(int)FAction.Leap] += 0.6;
         ReadsBias(f, t, bias, band);
         StaminaBias(f, t, bias, ranged);
@@ -784,22 +820,39 @@ public sealed partial class Game
             }
             case FAction.Dodge:
             {
-                // Mostly a quick hop back out of reach. A full roll (which slips past anything) is rare:
-                // for incoming arrows and bolts, to escape a corner, or now and then for flair.
-                bool roll = f.RollCooldown <= 0 && f.Stamina >= 22 && (cornered || threat == 3 || _rng.NextDouble() < 0.15);
-                f.Stamina -= roll ? 22 : 8;
+                // Mostly a quick hop back out of reach. Shots and flat cuts get ducked under. A full roll
+                // (which slips past anything) is rare and always goes forward, past the enemy: to escape a
+                // corner, or now and then for flair when they're right in your face.
+                bool duck = threat == 3 ? IncomingShot(f) : threat == 1 && t.SwingVariant == 1 && t.Attack == AttackKind.Normal;
+                bool roll = !duck && f.RollCooldown <= 0 && f.Stamina >= 22 && threat != 3
+                    && (cornered || (Math.Abs(t.X - f.X) < f.Reach * 0.8f && _rng.NextDouble() < 0.05));
+                f.Stamina -= roll ? 22 : duck ? 6 : 8;
                 f.Rolling = roll;
+                f.Ducking = duck;
                 f.DodgeCooldown = 0.8f;
-                if (roll)
+                if (duck)
                 {
+                    f.SetState(FState.Dodge, 0.42f);
+                    f.DodgeDir = 0;
+                    DodgeCount[1]++;
+                }
+                else if (roll && cornered && !f.Airborne && !t.Airborne && Math.Abs(t.Y - f.Y) < 20 && _rng.NextDouble() < 0.7
+                    && TryVault(f, t))
+                {
+                    f.Rolling = false;
+                }
+                else if (roll)
+                {
+                    DodgeCount[2]++;
                     f.SetState(FState.Dodge, 0.38f);
-                    f.DodgeDir = cornered ? 1 : -1;
+                    f.DodgeDir = 1;
                     f.KX = f.Facing * f.DodgeDir * 340;
                     f.RollCooldown = 3.5f;
                     Dust(f);
                 }
                 else
                 {
+                    DodgeCount[0]++;
                     f.SetState(FState.Dodge, 0.22f);
                     f.DodgeDir = -1;
                     f.KX = -f.Facing * 330;
@@ -807,6 +860,36 @@ public sealed partial class Game
                 break;
             }
         }
+    }
+
+    /// <summary>Backed into a corner: spring right over the enemy's head and land behind them.</summary>
+    private bool TryVault(Fighter f, Fighter t)
+    {
+        int side = Math.Sign(t.X - f.X); if (side == 0) side = -f.Facing;
+        float landX = t.X + side * 44 * t.Size;
+        if (landX < 20 || landX > Width - 20 || Math.Abs(SupportAt(landX, t.FloorY) - t.FloorY) > 3) return false;
+        Jump(f, landX, t.FloorY);
+        f.VY = Math.Max(f.VY, MathF.Sqrt(2 * Fighter.Gravity * (95 * t.Size)));
+        float tFlight = 2 * f.VY / Fighter.Gravity;
+        f.JumpVX = (landX - f.X) / tFlight;
+        AddText("vault!", new Vec2(f.X, Ground - f.Y - f.Height - 18), 8, f.Color);
+        DodgeCount[3]++;
+        return true;
+    }
+
+    /// <summary>How often each kind of dodge was used: backstep, duck, roll, vault (for the test bench).</summary>
+    public readonly int[] DodgeCount = new int[4];
+
+    /// <summary>Is an enemy arrow, bolt or thrown weapon flying at f (something a duck gets under)?</summary>
+    private bool IncomingShot(Fighter f)
+    {
+        foreach (var p in Projectiles)
+        {
+            if (!Enemies(p.Owner, f) || p.Fuse >= 0 || p.Special == WeaponSpecial.Explode) continue;
+            float dx = f.X - p.Pos.X;
+            if (Math.Abs(dx) < 260 && Math.Sign(p.Vel.X) == Math.Sign(dx)) return true;
+        }
+        return false;
     }
 
     /// <summary>Seconds until t's current melee attack connects, or -1 if it isn't attacking.</summary>
@@ -823,7 +906,8 @@ public sealed partial class Game
     }
 
     private float ReactionTime(Fighter f) =>
-        _rng.Range(MathUtil.Lerp(0.14f, 0.08f, f.Skill), MathUtil.Lerp(0.24f, 0.15f, f.Skill));
+        _rng.Range(MathUtil.Lerp(0.14f, 0.08f, f.Skill), MathUtil.Lerp(0.24f, 0.15f, f.Skill)) / (f.G?.Reflex ?? 1f)
+        * (f.G?.Flaws.Contains("Daydreamer") == true ? 1.15f : 1f);
 
     private void StartAttack(Fighter f, AttackKind kind, float windupMul = 1f)
     {
@@ -875,13 +959,16 @@ public sealed partial class Game
     /// <summary>After a clean hit, chain straight into another blow while they're reeling.</summary>
     private bool TryCombo(Fighter f, Fighter? t)
     {
-        if (t == null || !f.HitLanded || f.Weapon.Ranged || f.Combo >= 2) return false;
+        if (t == null || !f.HitLanded || f.Weapon.Ranged || f.Combo >= (f.Skill > 0.7f ? 3 : 2)) return false;
         if (f.Attack is not (AttackKind.Normal or AttackKind.Quick or AttackKind.Leap)) return false;
         if (t.State is not (FState.Hurt or FState.Stunned) || Math.Abs(t.X - f.X) > f.Reach * 1.1f) return false;
         if (_rng.NextDouble() > 0.3 + 0.4 * f.Skill + (StyleOf(f) == FightStyle.Brawler ? 0.2 : 0)) return false;
         f.Combo++;
-        StartAttack(f, f.Combo == 2 && _rng.NextDouble() < 0.5 ? AttackKind.Heavy : AttackKind.Quick, 0.7f);
+        // a skilled fighter's third hit is a kick to send them flying
+        var next = f.Combo == 3 ? AttackKind.Kick : f.Combo == 2 && _rng.NextDouble() < 0.5 ? AttackKind.Heavy : AttackKind.Quick;
+        StartAttack(f, next, 0.7f);
         if (f.Combo == 2) AddText("combo!", new Vec2(f.X, Ground - f.Y - 100), 9, f.Color);
+        if (f.Combo == 3) AddText("3-hit combo!", new Vec2(f.X, Ground - f.Y - 112), 10, f.Color);
         return true;
     }
 }

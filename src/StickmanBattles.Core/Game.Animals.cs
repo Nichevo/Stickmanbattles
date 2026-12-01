@@ -77,7 +77,7 @@ public sealed partial class Game
     /// <summary>A scared critter moves somewhere quieter; after a few scares (or near the end of its visit) it leaves.</summary>
     private void Scatter(Animal a, int dir)
     {
-        if (a.Kind is AnimalKind.Drone or AnimalKind.Horse) return;
+        if (a.Kind is AnimalKind.Drone or AnimalKind.Horse or AnimalKind.Jeep or AnimalKind.MechSuit) return;
         if (a.Fights) { Leave(a, dir); return; }
         if (a.State == AnimalState.Flee || a.Panic > 0) return;
         if (a.Kind == AnimalKind.Bird && a.State == AnimalState.Fly && a.TargetY > Height) return; // already leaving
@@ -137,8 +137,9 @@ public sealed partial class Game
             _critterTimer -= dt;
             if (_critterTimer <= 0)
             {
-                _critterTimer = _rng.Range(3f, 8f);
-                if (Animals.Count(a => !a.Fights) < 10) SpawnCritter();
+                // v5: fewer critters, and only now and then
+                _critterTimer = _rng.Range(25f, 60f);
+                if (Animals.Count(a => a.Kind is AnimalKind.Bird or AnimalKind.Cat or AnimalKind.Rabbit) < 4) SpawnCritter();
             }
         }
 
@@ -148,6 +149,8 @@ public sealed partial class Game
             a.Cooldown -= dt;
             a.Panic -= dt;
             if (a.Kind == AnimalKind.Drone) { UpdateDrone(a, dt); continue; }
+            if (a.Kind == AnimalKind.Jeep) { UpdateJeep(a, dt); continue; }
+            if (a.Kind == AnimalKind.MechSuit) { UpdateMechSuit(a, dt); continue; }
             if (a.Kind == AnimalKind.Horse) { UpdateHorse(a, dt); if (a.X < -100 || a.X > Width + 100) a.Gone = true; continue; }
             if (a.Kind == AnimalKind.Skeleton)
             {
@@ -432,7 +435,7 @@ public sealed partial class Game
     {
         foreach (var a in Animals)
         {
-            if (a.Fights || a.Kind is AnimalKind.Drone or AnimalKind.Horse) continue;
+            if (a.Fights || a.Kind is AnimalKind.Drone or AnimalKind.Horse or AnimalKind.Jeep or AnimalKind.MechSuit) continue;
             if (Math.Abs(a.X - x) > radius) continue;
             if (!float.IsNaN(screenY) && Math.Abs(Ground - a.Y - 8 - screenY) > radius) continue;
             Scatter(a, a.X >= x ? 1 : -1);
@@ -446,7 +449,7 @@ public sealed partial class Game
         bool left = _rng.Next(2) == 0;
         double roll = _rng.NextDouble();
         int cats = Animals.Count(a => a.Kind == AnimalKind.Cat);
-        if (roll < 0.5)
+        if (roll < 0.65 || cats >= 1)
         {
             // A bird, or a little flock, flies in and lands on a ledge or the ground.
             var spot = QuietSpot(left ? 0 : Width, 0, true) ?? (Width / 2f, 0f);
@@ -467,7 +470,7 @@ public sealed partial class Game
                 Animals.Add(b);
             }
         }
-        else if (roll < 0.8 || cats >= 2)
+        else if (false)   // v5: no more rabbits
         {
             var r = new Animal
             {
@@ -554,7 +557,27 @@ public sealed partial class Game
             MoveOnGround(a, dt, true);
             return;
         }
-        // Sitting. After a while, wander somewhere else.
+        // Sitting. A bird on the ground nearby? Stalk it... and pounce.
+        var bird = Animals.FirstOrDefault(b => b.Kind == AnimalKind.Bird && !b.Airborne && b.State != AnimalState.Fly && Math.Abs(b.X - a.X) < 170 && Math.Abs(b.Y - a.FloorY) < 3);
+        if (bird != null && a.Panic <= 0)
+        {
+            float dx = bird.X - a.X;
+            a.Facing = dx >= 0 ? 1 : -1;
+            if (Math.Abs(dx) < 45)
+            {
+                DogJump(a, bird.X, bird.Y);
+                Scatter(bird, a.Facing);
+                if (_rng.NextDouble() < 0.5) AddText("pounce!", new Vec2(a.X, Ground - a.Y - 26), 8, a.Color.Darker(0.7f), life: 0.9f);
+                a.Set(AnimalState.Idle, _rng.Range(5f, 10f));
+                return;
+            }
+            a.VX = a.Facing * 28;   // creeping low
+            a.Phase += dt * 3;
+            a.Panic = 0;
+            MoveOnGround(a, dt, true);
+            a.Cooldown = 0.2f;
+            return;
+        }
         a.VX = 0;
         MoveOnGround(a, dt, true);
         if (a.StateTime >= a.StateDur) PickCatSpot(a, 0);

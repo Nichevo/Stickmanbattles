@@ -124,6 +124,17 @@ public sealed partial class Game
         _lastSpeech = Time;
     }
 
+    /// <summary>A one-off line (not from the personality tables), with the usual limits.</summary>
+    private void Say(Fighter f, string text, float chance = 1)
+    {
+        if (!Settings.Taunts || f.IsBoss || f.SayCooldown > 0 || Time - _lastSpeech < 0.7f || Speeches.Count >= 3) return;
+        if (_rng.NextDouble() > chance) return;
+        Speeches.RemoveAll(s => s.Who == f);
+        Speeches.Add(new Speech { Who = f, Text = text, Life = 1.6f + text.Length * 0.04f });
+        f.SayCooldown = _rng.Range(7f, 13f);
+        _lastSpeech = Time;
+    }
+
     private void UpdateSpeech(float dt)
     {
         foreach (var s in Speeches) s.Age += dt;

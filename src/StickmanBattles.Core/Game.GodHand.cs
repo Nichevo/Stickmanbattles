@@ -20,6 +20,7 @@ public sealed partial class Game
     {
         var any = Fighters.FirstOrDefault();
         if (any == null) return;
+        if (SmitePlane(at)) return;
         float x = Math.Clamp(at.X, 10, Width - 10);
         float floor = SupportAt(x, Math.Max(0, Ground - at.Y));
         Strikes.Add(new Strike { X = x, FloorY = floor, Timer = 0.35f, BoltTime = 0.3f, Damage = 22, Owner = any, God = true });

@@ -5,6 +5,7 @@ public enum HitResult { Evaded, Parried, Blocked, Hit }
 public sealed partial class Game
 {
     public const float ExplosionRadius = 75f;
+    private float _lastHitDamage;
 
     // ------------------------------------------------------------------ melee
 
@@ -19,7 +20,9 @@ public sealed partial class Game
             float bodies = 8 * (o.Size - 1); // big targets are easier to reach
             if (Math.Abs(dx) > spec.Reach + 8 + bodies || Math.Abs(o.Y - f.Y) > 30 * Math.Max(f.Size, o.Size)) continue;
             f.HitLanded = true;
-            Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
+            if (f.BlindUntil > Time && _rng.NextDouble() < 0.45) { AddText("miss", new Vec2(o.X, Ground - o.Y - 70 * o.Size), 9, new Rgba(120, 120, 120)); continue; }
+            var r = Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
+            if (r == HitResult.Hit && !f.IsKick) ApplySpecial(f, o, f.Weapon.Special, spec.Damage);
         }
         MeleeHitAnimals(f, spec);
         if (f.SiegeSwing) HitFort(f, spec);
@@ -78,20 +81,65 @@ public sealed partial class Game
             return;
         }
 
-        var (_, origin, vel) = AimFor(f, t, power ? 1.25f : 1f);
-        float spread = snap ? 70 : power ? 12 : 25;
+        if (w.Special == WeaponSpecial.Meteor) { CallMeteor(f, t, power); return; }
+
+        float dmgMul = power ? 1.5f : snap ? 0.7f : 1f;
+        if (w.Mag > 0)
+        {
+            if (f.AmmoFor != w) { f.AmmoFor = w; f.Ammo = w.Mag; }
+            int shots = Math.Min(w.Burst, f.Ammo);
+            f.Ammo -= shots;
+            f.BurstLeft = shots - 1;
+            f.BurstTimer = w.BurstGap;
+            f.BurstDmg = dmgMul;
+            if (f.Ammo <= 0)
+            {
+                f.ReloadLeft = w.MagReload;
+                AddText("reloading", new Vec2(f.X, Ground - f.Y - 95 * f.Size), 8, new Rgba(110, 110, 120));
+            }
+        }
+        FireShot(f, t, dmgMul, power, snap);
+    }
+
+    private void FireShot(Fighter f, Fighter t, float dmgMul, bool power, bool snap)
+    {
+        var w = f.Weapon;
+        var (_, origin, vel) = AimFor(f, t, power && !w.Gun ? 1.25f : 1f);
+        float spread = w.Spread >= 0 ? w.Spread * (snap ? 2f : power ? 0.5f : 1f) : snap ? 70 : power ? 12 : 25;
         if (w.Shape == WeaponShape.Bomb) spread *= 0.6f;
-        vel = new Vec2(vel.X, vel.Y + _rng.Range(-spread, spread));
-        float dmg = w.Damage * (power ? 1.5f : snap ? 0.7f : 1f);
-        // Hard to aim properly with someone in your face.
-        if (Math.Abs(t.X - f.X) < 60) dmg *= 0.7f;
+        if (f.G?.Gifts.Contains("Eagle eye") == true) spread *= 0.7f;
+        if (f.BlindUntil > Time) spread = spread * 3 + 40;
+        // Gun spread is an angle (Spread/400 radians), so it matters as much at 1500 px/s as it does at 300.
+        vel = new Vec2(vel.X, vel.Y + (w.Gun ? Math.Abs(vel.X) * spread / 400f : spread) * _rng.Range(-1f, 1f));
+        if (w.Shape == WeaponShape.Flamethrower) vel = new Vec2(vel.X * _rng.Range(0.85f, 1.1f), vel.Y);
+        float dmg = w.Damage * dmgMul;
+        // Hard to aim properly with someone in your face (but a flamethrower loves it).
+        if (Math.Abs(t.X - f.X) < 60 && w.Shape != WeaponShape.Flamethrower) dmg *= 0.7f;
         Projectiles.Add(new Projectile
         {
             Owner = f, Pos = origin, Vel = vel, Gravity = w.ProjectileGravity,
             Damage = dmg, Knockback = w.Knockback * (power ? 1.5f : 1f), Kind = w.Shape, Special = w.Special,
+            Life = w.Life, Bullet = w.Gun,
         });
-        f.KX -= f.Facing * (power ? 70 : 40); // recoil
-        Emit(w.Thrown ? SoundKind.Throw : w.Magic || w.Laser ? SoundKind.Fire : SoundKind.Shoot, w.Laser ? 0.3f : 0.45f, f.X);
+        f.KX -= f.Facing * (w.Gun ? (w.Shape == WeaponShape.BoltRifle ? 60 : 18) : w.Shape == WeaponShape.Flamethrower ? 6 : power ? 70 : 40); // recoil
+        if (w.Gun || w.Shape == WeaponShape.Bazooka) MuzzleFlash(f, origin, w);
+        var sound = w.Thrown ? SoundKind.Throw : w.Shape == WeaponShape.Flamethrower ? SoundKind.Fire
+            : w.Gun || w.Shape == WeaponShape.Bazooka ? SoundKind.Shoot : w.Magic || w.Laser ? SoundKind.Fire : SoundKind.Shoot;
+        Emit(sound, w.Laser || w.Shape == WeaponShape.Flamethrower ? 0.3f : w.Gun ? 0.35f : 0.45f, f.X);
+    }
+
+    /// <summary>The rest of a burst (SMG, rifle, flamethrower), one shot every BurstGap.</summary>
+    private void UpdateBurst(Fighter f, float dt)
+    {
+        if (f.BurstLeft <= 0) return;
+        var t = f.Target;
+        if (t == null || !t.Alive || f.State is FState.Hurt or FState.Stunned or FState.Dodge || !f.Weapon.Ranged) { f.BurstLeft = 0; return; }
+        f.BurstTimer -= dt;
+        if (f.BurstTimer > 0) return;
+        f.BurstTimer += f.Weapon.BurstGap;
+        f.BurstLeft--;
+        f.Facing = t.X >= f.X ? 1 : -1;
+        FireShot(f, t, f.BurstDmg, false, false);
     }
 
     private void UpdateProjectiles(float dt)
@@ -107,17 +155,18 @@ public sealed partial class Game
                 if (p.Fuse <= 0) { Explode(p); p.Dead = true; }
                 continue;
             }
+            if (p.Life > 0 && (p.Life -= dt) <= 0) { p.Dead = true; continue; }
             var prev = p.Pos;
             p.Vel = new Vec2(p.Vel.X, p.Vel.Y + p.Gravity * dt);
             p.Pos += p.Vel * dt;
-            p.Spin += dt * Math.Sign(p.Vel.X) * p.Kind switch { WeaponShape.ThrowingAxe => 15f, WeaponShape.Bomb => 6f, _ => 0f };
-            if (p.Special == WeaponSpecial.Burn && _rng.NextDouble() < dt * 40) FlameAt(p.Pos, 1);
+            p.Spin += dt * Math.Sign(p.Vel.X) * p.Kind switch { WeaponShape.ThrowingAxe => 15f, WeaponShape.Bomb => 6f, WeaponShape.StickGrenade => 11f, _ => 0f };
+            if (p.Special == WeaponSpecial.Burn && _rng.NextDouble() < dt * (p.Kind == WeaponShape.Flamethrower ? 70 : 40)) FlameAt(p.Pos, 1);
             if (ProjectileHitsFort(p)) { p.Dead = true; continue; }
 
             foreach (var o in Fighters.ToArray())
             {
                 if (!Enemies(p.Owner, o) || !o.Targetable) continue;
-                float top = Ground - o.Y - o.Height, bottom = Ground - o.Y;
+                float top = Ground - o.Y - o.Height * (o.State == FState.Dodge && o.Ducking ? 0.45f : 1f), bottom = Ground - o.Y;
                 float halfW = (p.Kind == WeaponShape.Bomb ? 11 : 8) * o.Size;
                 // test the whole step, so fast laser bolts can't skip through someone
                 float lo = Math.Min(prev.X, p.Pos.X) - halfW, hi = Math.Max(prev.X, p.Pos.X) + halfW;
@@ -125,8 +174,11 @@ public sealed partial class Game
                 if (p.Special == WeaponSpecial.Explode) { Explode(p); p.Dead = true; break; }
                 int dir = Math.Sign(p.Vel.X);
                 var spec = new AttackSpec(0, 0, 0, p.Damage, p.Knockback, 0, 0, false, true, 0);
-                var r = Resolve(p.Owner, o, spec, isProjectile: true, dir);
+                var r = Resolve(p.Owner, o, spec, isProjectile: true, dir, p);
                 if (r == HitResult.Hit && p.Special == WeaponSpecial.Burn) Ignite(o, p.Owner);
+                if (r == HitResult.Hit) ApplySpecial(p.Owner, o, p.Special, p.Damage);
+                if (r == HitResult.Hit && p.Hex) Hexed(o);
+                if (p.Kind == WeaponShape.Flamethrower && r != HitResult.Hit) { p.Dead = true; break; }
                 if (r == HitResult.Hit && p.Special == WeaponSpecial.Necro && p.Owner.Alive) p.Owner.Hp = Math.Min(p.Owner.MaxHp, p.Owner.Hp + p.Damage * 0.4f); // life drain
                 if (r is HitResult.Blocked or HitResult.Parried && TryDeflect(p, o)) break;
                 if (r != HitResult.Evaded) { p.Dead = true; break; }
@@ -137,6 +189,7 @@ public sealed partial class Game
             float floor = FloorScreenY(p.Pos.X, prev.Y);
             if (p.Pos.Y >= floor - 1)
             {
+                if (p.Special == WeaponSpecial.Explode && p.Kind == WeaponShape.Bazooka) { p.Pos = new Vec2(p.Pos.X, floor - 5); Explode(p); p.Dead = true; continue; }
                 if (p.Special == WeaponSpecial.Explode)
                 {
                     p.Pos = new Vec2(p.Pos.X, floor - 5);
@@ -145,7 +198,10 @@ public sealed partial class Game
                     continue;
                 }
                 p.Dead = true;
+                if (p.Kind == WeaponShape.Flamethrower) { FlameAt(new Vec2(p.Pos.X, floor - 2), 2); continue; }
                 if (p.Special == WeaponSpecial.Burn) { FlameAt(new Vec2(p.Pos.X, floor - 2), 8); continue; }
+                if (p.Bullet) { Dust(p.Pos.X, floor, 0.3f); continue; }
+                if (p.Special == WeaponSpecial.Blind) { SunBurst(new Vec2(p.Pos.X, floor - 6), p.Owner); }
                 if (p.Kind is WeaponShape.HealStaff or WeaponShape.NecroStaff) { Sparks(new Vec2(p.Pos.X, floor - 2), p.Kind == WeaponShape.HealStaff ? new Rgba(255, 240, 160) : new Rgba(150, 80, 200), 6); continue; }
                 if (p.Kind == WeaponShape.Sling) { Dust(p.Pos.X, floor, 0.4f); continue; }
                 Stuck.Add(new StuckProjectile { Pos = new Vec2(p.Pos.X, floor - 1), Angle = MathF.Atan2(p.Vel.Y, p.Vel.X), Life = 5, Kind = p.Kind });
@@ -199,6 +255,7 @@ public sealed partial class Game
                 s.Timer -= dt;
                 if (s.Timer > 0) continue;
                 s.Fired = true;
+                if (s.Meteor) { MeteorImpact(s); continue; }
                 Emit(SoundKind.Zap, 0.9f, s.X);
                 Sparks(new Vec2(s.X, Ground - s.FloorY), new Rgba(180, 220, 255), 16, 1.3f);
                 ScareAnimals(s.X, 150);
@@ -222,7 +279,7 @@ public sealed partial class Game
     // ------------------------------------------------------------------ resolving a blow
 
     /// <summary>The heart of combat: dodge, parry, block or take the hit.</summary>
-    private HitResult Resolve(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir)
+    private HitResult Resolve(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir, Projectile? proj = null)
     {
         var hitPoint = new Vec2(def.X - dir * 6 * def.Size, Ground - def.Y - 50 * def.Size);
         att.LastCombatTime = def.LastCombatTime = Time;
@@ -236,6 +293,14 @@ public sealed partial class Game
             AddText("dodge", hitPoint + new Vec2(0, -20), 9, new Rgba(90, 90, 90));
             return HitResult.Evaded;
         }
+        // Ducking under a flat, sideways cut.
+        if (!isProjectile && def.State == FState.Dodge && def.Ducking && att.SwingVariant == 1 && att.Attack == AttackKind.Normal && def.StateTime < 0.38f)
+        {
+            def.Record.Dodges++;
+            def.Reward(0.35); att.Reward(-0.15);
+            AddText("ducked!", hitPoint + new Vec2(0, -20), 9, new Rgba(90, 90, 90));
+            return HitResult.Evaded;
+        }
 
         def.LastHitBy = att;
         bool facingAttacker = def.Facing == -dir;
@@ -243,7 +308,7 @@ public sealed partial class Game
         if (def.State == FState.Block && facingAttacker)
         {
             // You can't parry a sword with a crossbow, but a shield works with anything.
-            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0);
+            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0) + (def.GearSet == GearSets.Samurai ? 0.03f : 0) + ((def.G?.Reflex ?? 1f) - 1f) * 0.2f + (def.G?.Gifts.Contains("Cat reflexes") == true ? 0.02f : 0);
             if (isProjectile && def.Shield == null) window *= 0.5f;
             if (!isProjectile) window *= att.Weapon.ParryMul; // flails swing around a guard
             if (spec.Parryable && def.StateTime <= window)
@@ -279,6 +344,7 @@ public sealed partial class Game
                 float red = isProjectile
                     ? (def.Shield?.ProjectileBlock ?? def.Weapon.BlockReduction * 0.8f)
                     : (def.Shield?.BlockReduction ?? def.Weapon.BlockReduction);
+                if (def.GearSet == GearSets.Knight) red = Math.Min(0.97f, red + 0.1f);
                 red = Math.Max(0, red - spec.GuardBreak);
                 // Soaking blows wears you out; with nothing left, the guard caves in.
                 def.Stamina -= dmg * (def.Shield != null ? 0.5f : 0.8f);
@@ -300,13 +366,40 @@ public sealed partial class Game
         }
         else
         {
-            if (spec.Stun > 0) def.SetState(FState.Stunned, spec.Stun);
+            // A burst keeps hitting, but doesn't keep someone pinned: follow-up rounds don't re-stagger.
+            if (proj is { Bullet: true } && def.State is FState.Hurt or FState.Stunned) { }
+            else if (def.GearSet == GearSets.Viking && !def.ShrugUsed && spec.Stun <= 0)
+            {
+                def.ShrugUsed = true;
+                AddText("shrugs it off", hitPoint + new Vec2(0, -34), 9, new Rgba(150, 120, 80));
+            }
+            else if (spec.Stun > 0) def.SetState(FState.Stunned, spec.Stun * (def.G?.Gifts.Contains("Thick skull") == true ? 0.7f : 1f));
             else def.SetState(FState.Hurt, dmg > 20 ? 0.4f : spec.BreaksGuard ? 0.3f : 0.25f);
             def.PendingBlock = 0;
             Sparks(hitPoint, def.Color, dmg > 20 ? 18 : 10);
         }
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
+        if (def.GearSet == GearSets.Rune && (att.Weapon.Magic || att.Weapon.Enchanted) && att.Attack is not (AttackKind.Kick or AttackKind.Bash)) dmg *= 0.6f;
+        if (def.GearSet == GearSets.Starsteel && (proj is { Bullet: true } || proj?.Kind is WeaponShape.LaserPistol or WeaponShape.LaserRifle)) dmg *= 0.65f;
+        if (IsTank(def)) dmg *= TankArmor(att, def, isProjectile, proj, hitPoint);
+        if (def.Legend != null)
+        {
+            float lm = LegendDefense(att, def, isProjectile, hitPoint, dmg);
+            if (lm < 0) return HitResult.Evaded;
+            dmg *= lm;
+        }
+        if (att.MechHp > 0 && !isProjectile) { dmg *= 1.3f; kb *= 1.4f; }
+        if (def.MechHp > 0)
+        {
+            // The suit takes it; whatever's left over gets through when it breaks.
+            kb *= 0.3f;
+            def.MechHp -= dmg;
+            if (def.MechHp > 0) dmg = 0;
+            else { dmg = -def.MechHp; ExitMech(def, wrecked: true); }
+            Sparks(hitPoint, new Rgba(200, 220, 240), 4);
+        }
+        if (def.ArmorGear != null && !def.IsBoss) def.ArmorWear = Math.Min(1, def.ArmorWear + dmg / 260f);
         if (att.InspiredUntil > Time) dmg *= 1.3f;
         if (!isProjectile) dmg *= ChargeBonus(att, def, hitPoint);
         if (SuddenDeathOn) dmg *= 1.6f;
@@ -314,6 +407,7 @@ public sealed partial class Game
         else if (!isProjectile && att.Y > def.Y + 15) dmg *= 1.15f; // high ground
         if (def.IsBoss) kb *= 0.4f;
         def.Hp -= dmg;
+        _lastHitDamage = dmg;
         if (!blocked && def.Horse != null && (dmg >= 12 || spec.BreaksGuard) && _rng.NextDouble() < 0.4) Dismount(def, bolt: false);
         def.KX += dir * kb;
         if (!blocked && !isProjectile && dmg > 6)
@@ -342,7 +436,7 @@ public sealed partial class Game
         int dir = winner != null ? (loser.X >= winner.X ? 1 : -1) : -loser.Facing;
 
         // Fall over: a floppy ragdoll, thrown by the last blow.
-        loser.Ragdoll = Settings.Ragdolls && loser.BossKind != BossKind.Dragon
+        loser.Ragdoll = Settings.Ragdolls && loser.BossKind is not (BossKind.Dragon or BossKind.Tank or BossKind.Tentacle)
             ? new Ragdoll(Painter.ComputeSkeleton(this, loser), new Vec2(loser.KX * 0.8f + dir * 120, -180 - Math.Abs(loser.KX) * 0.3f), _rng)
             : null;
         loser.Hp = 0;
@@ -366,7 +460,9 @@ public sealed partial class Game
         Emit(SoundKind.KO, 0.8f, loser.X);
         if (Settings.SlowMotion) _slowMoLeft = loser.IsBoss || Tournament != null ? 1.4f : 0.9f;
 
-        if (!loser.IsBoss) { loser.Record.Losses++; MaybeRetire(loser); }
+        LegendKO(loser, winner);
+        MaybeReplay(loser, winner, _lastHitDamage);
+        if (!loser.IsBoss && loser.Legend == null) { loser.Record.Losses++; MaybeRetire(loser); }
         GainXp(loser, 6);
 
         if (winner != null)
@@ -466,7 +562,7 @@ public sealed partial class Game
 
     private void OnDeathTimeout(Fighter f)
     {
-        if (f.IsBoss) { Fighters.Remove(f); if (Boss == f) Boss = null; return; }
+        if (f.IsBoss || f.Legend != null) { Fighters.Remove(f); if (Boss == f) Boss = null; return; }
         if (Tournament != null) { TournamentDeathTimeout(f); return; }
         if (MaybeStartEvent()) return;
         Respawn(f);
@@ -474,7 +570,7 @@ public sealed partial class Game
 
     private void Respawn(Fighter f)
     {
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi);
+        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras);
         f.Hp = f.MaxHp;
         f.Loaded = true;
         f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;
@@ -483,7 +579,7 @@ public sealed partial class Game
         f.BurnUntil = 0;
         f.Open.Clear();
         f.DodgeCooldown = 0; f.RollCooldown = 0; f.LeapCooldown = 0;
-        f.Rolling = false;
+        f.Rolling = false; f.Ducking = false; f.ClearAilments();
         f.Stamina = Fighter.MaxStamina;
         f.Feinting = false; f.Plunging = false; f.WantPickup = null;
         f.Combo = 0;

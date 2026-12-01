@@ -25,7 +25,22 @@ public static class Navigator
         float gap = Math.Max(0, Math.Max(to.Left - from.Right, from.Left - to.Right));
         if (gap > MaxGap) return false;
         float dh = to.Height - from.Height;
-        return dh <= MaxJumpUp;
+        if (dh <= MaxJumpUp) return true;
+        // Too high to jump, but the side of a window can be climbed.
+        return ClimbX(from, to, from.Center) is not null;
+    }
+
+    /// <summary>Where to climb the side of window ledge 'to' from 'from' (nearest to x), or null.</summary>
+    public static float? ClimbX(Platform from, Platform to, float x)
+    {
+        if (to.Label != "window" || to.Height <= from.Height) return null;
+        float? best = null;
+        foreach (float c in new[] { to.Left - 9, to.Right + 9 })
+        {
+            if (!from.Covers(c, -4)) continue;
+            if (best == null || Math.Abs(c - x) < Math.Abs(best.Value - x)) best = c;
+        }
+        return best;
     }
 
     /// <summary>Index of the next platform to go to on the way from 'from' to 'to', or -1 if unreachable.</summary>

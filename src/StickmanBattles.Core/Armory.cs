@@ -2,11 +2,15 @@ namespace StickmanBattles.Core;
 
 public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer, Crossbow, Bow, Whip, Flail, ThrowingAxe, Bomb, FireStaff, LightningStaff,
     Katana, Rapier, Scimitar, Halberd, Glaive, Nunchaku, BoStaff, Trident, Javelin, Sling, HealStaff, NecroStaff,
-    PlasmaBlade, PlasmaStaff, LaserPistol, LaserRifle }
+    PlasmaBlade, PlasmaStaff, LaserPistol, LaserRifle,
+    // v5 magic set
+    FrostBlade, StormHammer, VineWhip, SunSpear, ShadowDaggers, MeteorStaff,
+    // v5 eras pack
+    BoltRifle, TrenchClub, StickGrenade, DrumSmg, Flamethrower, Bazooka, ModernRifle, Baton, ServicePistol }
 
 /// <summary>Extra behaviour for some weapons.</summary>
-public enum WeaponSpecial { None, Explode, Burn, Lightning, Heal, Necro }
-public enum ShieldShape { Buckler, Round, Kite, Tower }
+public enum WeaponSpecial { None, Explode, Burn, Lightning, Heal, Necro, Frost, Chain, Root, Blind, Shadow, Meteor }
+public enum ShieldShape { Buckler, Round, Kite, Tower, Riot }
 
 /// <summary>
 /// A weapon. Distances are in world units (a stickman is about 80 tall), times in seconds.
@@ -20,14 +24,24 @@ public sealed record WeaponDef(
     float Knockback, float SpeedMul, bool TwoHanded,
     float BlockReduction, float GuardBreak = 0f,
     bool Ranged = false, float ProjectileSpeed = 0f, float ReloadTime = 0f, float ProjectileGravity = 0f,
-    WeaponSpecial Special = WeaponSpecial.None, float ParryMul = 1f)
+    WeaponSpecial Special = WeaponSpecial.None, float ParryMul = 1f,
+    int Mag = 0, float MagReload = 0f, int Burst = 1, float BurstGap = 0.08f, float Life = 0f, float Spread = -1f)
 {
-    public bool Magic => Shape is WeaponShape.FireStaff or WeaponShape.LightningStaff or WeaponShape.HealStaff or WeaponShape.NecroStaff;
-    public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling;
+    public bool Magic => Shape is WeaponShape.FireStaff or WeaponShape.LightningStaff or WeaponShape.HealStaff or WeaponShape.NecroStaff or WeaponShape.MeteorStaff;
+    /// <summary>The v5 enchanted weapons (can be switched off).</summary>
+    public bool Enchanted => Shape is WeaponShape.FrostBlade or WeaponShape.StormHammer or WeaponShape.VineWhip or WeaponShape.SunSpear or WeaponShape.ShadowDaggers or WeaponShape.MeteorStaff;
+    /// <summary>The v5 eras pack: WW1, WW2 and modern (can be switched off).</summary>
+    public bool Era => Shape is WeaponShape.BoltRifle or WeaponShape.TrenchClub or WeaponShape.StickGrenade or WeaponShape.DrumSmg or WeaponShape.Flamethrower
+        or WeaponShape.Bazooka or WeaponShape.ModernRifle or WeaponShape.Baton or WeaponShape.ServicePistol;
+    /// <summary>Fires bullets.</summary>
+    public bool Gun => Shape is WeaponShape.BoltRifle or WeaponShape.DrumSmg or WeaponShape.ModernRifle or WeaponShape.ServicePistol;
+    public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling or WeaponShape.SunSpear or WeaponShape.StickGrenade;
     public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident;
     /// <summary>Long-hafted weapons held with both hands apart.</summary>
     /// <summary>The sci-fi set: glowing blades and laser guns (can be switched off).</summary>
     public bool SciFi => Shape is WeaponShape.PlasmaBlade or WeaponShape.PlasmaStaff or WeaponShape.LaserPistol or WeaponShape.LaserRifle;
+    /// <summary>Short-range ranged weapons (the flamethrower) have to get close; 0 = no limit.</summary>
+    public float MaxRange => Shape == WeaponShape.Flamethrower ? 150 : 0;
     public bool Laser => Shape is WeaponShape.LaserPistol or WeaponShape.LaserRifle;
     public bool Polearm => Shape is WeaponShape.Spear or WeaponShape.Halberd or WeaponShape.Glaive or WeaponShape.Trident or WeaponShape.BoStaff;
 }
@@ -99,6 +113,34 @@ public static class Armory
             Ranged: true, ProjectileSpeed: 1050, ReloadTime: 0.9f, ProjectileGravity: 0),
         new("Laser rifle", WeaponShape.LaserRifle, 40, 17, 0.34f, 0.05f, 0.20f, 90, 0.95f, true, 0.20f,
             Ranged: true, ProjectileSpeed: 1250, ReloadTime: 1.9f, ProjectileGravity: 0),
+
+        // v5 magic set: each has one clear trick.
+        new("Frost blade", WeaponShape.FrostBlade, 60, 13, 0.28f, 0.10f, 0.28f, 100, 1.00f, false, 0.55f, Special: WeaponSpecial.Frost),
+        new("Storm hammer", WeaponShape.StormHammer, 64, 22, 0.40f, 0.12f, 0.50f, 200, 0.85f, true, 0.50f, 0.35f, Special: WeaponSpecial.Chain),
+        new("Vine whip", WeaponShape.VineWhip, 106, 11, 0.26f, 0.12f, 0.28f, 60, 1.05f, false, 0.15f, Special: WeaponSpecial.Root),
+        new("Sun spear", WeaponShape.SunSpear, 40, 14, 0.30f, 0.05f, 0.22f, 140, 0.95f, false, 0.25f,
+            Ranged: true, ProjectileSpeed: 560, ReloadTime: 1.8f, ProjectileGravity: 280, Special: WeaponSpecial.Blind),
+        new("Shadow daggers", WeaponShape.ShadowDaggers, 46, 10, 0.13f, 0.08f, 0.14f, 60, 1.25f, false, 0.30f, Special: WeaponSpecial.Shadow),
+        new("Meteor staff", WeaponShape.MeteorStaff, 40, 30, 0.45f, 0.05f, 0.25f, 200, 1.00f, true, 0.30f,
+            Ranged: true, ProjectileSpeed: 1, ReloadTime: 2.6f, ProjectileGravity: 0, Special: WeaponSpecial.Meteor),
+
+        // v5 eras pack: WW1, WW2 and modern. Guns hit hard but carry a few shots, then reload slowly.
+        new("Bolt-action rifle", WeaponShape.BoltRifle, 40, 18, 0.34f, 0.05f, 0.25f, 120, 0.95f, true, 0.25f,
+            Ranged: true, ProjectileSpeed: 1500, ReloadTime: 1.9f, ProjectileGravity: 0, Mag: 5, MagReload: 3.6f, Spread: 10),
+        new("Trench club", WeaponShape.TrenchClub, 50, 16, 0.26f, 0.10f, 0.28f, 130, 1.05f, false, 0.35f, 0.30f),
+        new("Stick grenades", WeaponShape.StickGrenade, 40, 22, 0.32f, 0.05f, 0.25f, 260, 0.95f, false, 0.20f,
+            Ranged: true, ProjectileSpeed: 380, ReloadTime: 2.6f, ProjectileGravity: 620, Special: WeaponSpecial.Explode),
+        new("Drum SMG", WeaponShape.DrumSmg, 40, 3, 0.22f, 0.05f, 0.18f, 30, 1.00f, true, 0.20f,
+            Ranged: true, ProjectileSpeed: 1300, ReloadTime: 1.4f, ProjectileGravity: 0, Mag: 30, MagReload: 3.6f, Burst: 5, BurstGap: 0.07f, Spread: 38),
+        new("Flamethrower", WeaponShape.Flamethrower, 40, 2.2f, 0.20f, 0.05f, 0.20f, 20, 0.90f, true, 0.20f,
+            Ranged: true, ProjectileSpeed: 300, ReloadTime: 0.6f, ProjectileGravity: -60, Special: WeaponSpecial.Burn, Mag: 36, MagReload: 3.0f, Burst: 6, BurstGap: 0.05f, Life: 0.5f, Spread: 60),
+        new("Bazooka", WeaponShape.Bazooka, 40, 25, 0.40f, 0.05f, 0.30f, 300, 0.88f, true, 0.20f,
+            Ranged: true, ProjectileSpeed: 430, ReloadTime: 1f, ProjectileGravity: 30, Special: WeaponSpecial.Explode, Mag: 1, MagReload: 4.4f, Spread: 8),
+        new("Modern rifle", WeaponShape.ModernRifle, 40, 4, 0.26f, 0.05f, 0.20f, 50, 1.00f, true, 0.25f,
+            Ranged: true, ProjectileSpeed: 1700, ReloadTime: 1.5f, ProjectileGravity: 0, Mag: 30, MagReload: 3.0f, Burst: 3, BurstGap: 0.08f, Spread: 22),
+        new("Baton", WeaponShape.Baton, 48, 10, 0.18f, 0.10f, 0.20f, 90, 1.10f, false, 0.40f),
+        new("Service pistol", WeaponShape.ServicePistol, 40, 8, 0.20f, 0.04f, 0.16f, 50, 1.05f, false, 0.20f,
+            Ranged: true, ProjectileSpeed: 1200, ReloadTime: 0.75f, ProjectileGravity: 0, Mag: 8, MagReload: 2.0f, Spread: 18),
     };
 
     public static readonly List<ShieldDef> Shields = new()
@@ -107,20 +149,25 @@ public static class Armory
         new("Round shield", ShieldShape.Round,   0.75f,  0.03f, 0.95f, 0.80f),
         new("Kite shield",  ShieldShape.Kite,    0.82f,  0.00f, 0.90f, 0.90f),
         new("Tower shield", ShieldShape.Tower,   0.92f, -0.05f, 0.78f, 1.00f),
+        new("Riot shield",  ShieldShape.Riot,    0.85f,  0.00f, 0.92f, 1.00f),
     };
 
     public const float ShieldChance = 0.6f;
 
     /// <summary>Random loadout, with a different weapon from the previous one when possible.</summary>
-    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true)
+    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true, bool enchanted = true, bool eras = true)
     {
-        for (int i = 0; i < 20; i++)
+        for (int i = 0; i < 30; i++)
         {
             var w = Weapons[rng.Next(Weapons.Count)];
-            if (w.SciFi && !sciFi) continue;
+            if (w.SciFi && !sciFi || w.Enchanted && !enchanted || w.Era && !eras) continue;
             if (previous is not null && previous.Weapon == w && Weapons.Count > 1) continue;
             ShieldDef? s = null;
-            if (!w.TwoHanded && rng.NextDouble() < ShieldChance) s = Shields[rng.Next(Shields.Count)];
+            if (!w.TwoHanded && rng.NextDouble() < ShieldChance)
+            {
+                // the riot shield only turns up with the eras pack (and mostly with a baton or pistol)
+                do s = Shields[rng.Next(Shields.Count)]; while (s.Shape == ShieldShape.Riot && !(eras && (w.Era || rng.NextDouble() < 0.2)));
+            }
             return new Loadout(w, s);
         }
         return new Loadout(Weapons[0], null);

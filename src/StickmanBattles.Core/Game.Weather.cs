@@ -45,10 +45,30 @@ public sealed partial class Game
         }
     }
 
-    public static Season SeasonOf(DateTime d) => d.Month switch
+    public static Season SeasonOf(DateTime d, bool south = false) => ((d.Month + (south ? 6 : 0) - 1) % 12 + 1) switch
     {
         12 or 1 or 2 => Season.Winter, 3 or 4 or 5 => Season.Spring, 6 or 7 or 8 => Season.Summer, _ => Season.Autumn,
     };
+
+    /// <summary>Southern hemisphere? From the setting, or guessed from the PC's time zone.</summary>
+    public bool South => Settings.Hemisphere switch
+    {
+        Hemisphere.South => true,
+        Hemisphere.North => false,
+        _ => GuessSouth(),
+    };
+
+    private static bool? _southGuess;
+    public static bool GuessSouth()
+    {
+        if (_southGuess is { } s) return s;
+        string id = "";
+        try { id = TimeZoneInfo.Local.Id + " " + TimeZoneInfo.Local.StandardName; } catch { }
+        string[] south = { "New Zealand", "Auckland", "Chatham", "Australia", "AUS ", "Tasmania", "South Africa", "Johannesburg", "Argentina",
+            "Buenos_Aires", "E. South America", "Sao_Paulo", "Pacific SA", "Santiago", "Paraguay", "Montevideo", "Fiji", "Tonga", "Samoa", "Mauritius", "Namibia" };
+        _southGuess = south.Any(x => id.Contains(x, StringComparison.OrdinalIgnoreCase));
+        return _southGuess.Value;
+    }
 
     /// <summary>Night falls between about 7 and 9:30 in the evening and lifts between 5 and 7 in the morning.</summary>
     public static float NightAt(DateTime d)
@@ -66,7 +86,7 @@ public sealed partial class Game
         int slot = d.Hour * 3 + d.Minute / 20;
         var r = new Random(d.Year * 10000 + d.DayOfYear * 100 + slot);
         double x = r.NextDouble();
-        return SeasonOf(d) switch
+        return SeasonOf(d, South) switch
         {
             Season.Winter => x < 0.4 ? WeatherKind.Snow : x < 0.5 ? WeatherKind.Rain : WeatherKind.Clear,
             Season.Spring => x < 0.3 ? WeatherKind.Rain : x < 0.38 ? WeatherKind.Storm : WeatherKind.Clear,
@@ -82,7 +102,7 @@ public sealed partial class Game
         {
             _weatherCheck = 5;
             var now = Clock();
-            Season = SeasonOf(now);
+            Season = SeasonOf(now, South);
             float wasNight = Night;
             Night = Settings.DayNight ? NightAt(now) : 0;
             if (Time > 5 && wasNight < 0.5f && Night >= 0.5f) Announce("Night falls. Light the lanterns!", new Rgba(90, 90, 140));

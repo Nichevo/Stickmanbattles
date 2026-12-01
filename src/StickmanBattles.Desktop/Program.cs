@@ -27,6 +27,10 @@ internal static class Program
     private static LayeredOverlay _overlay = null!;
     private static Game _game = null!;
     private static GdiCanvas _canvas = null!;
+    // The v5 renderer. If SkiaSharp can't load (or the compatibility setting is on) we draw with GDI+ as before.
+    private static StickmanBattles.Render.SkiaCanvas? _skia;
+    private static SkiaSharp.SKSurface? _surface;
+    private static ICanvas Canvas => _skia != null && _surface != null ? _skia : _canvas;
     private static Settings _settings = null!;
     private static SaveData _save = null!;
     private static SoundMixer? _sound;
@@ -92,6 +96,7 @@ internal static class Program
         var (x, y, w, h) = ArenaRect();
         _overlay = new LayeredOverlay(WndProc, x, y, w, h);
         _canvas = new GdiCanvas { Scale = _uiScale };
+        SetupRenderer();
         try { _sound = new SoundMixer(() => _settings.SoundOn ? Math.Clamp(_settings.Volume, 0, 1) : 0); } catch { _sound = null; }
         ControlPanel.Renamed = () => _renames++;
         NewGame();
@@ -174,20 +179,23 @@ internal static class Program
             RemoveTrayIcon();
             _sound?.Dispose();
             _canvas.Dispose();
+            _surface?.Dispose(); _skia?.Dispose();
             _overlay.Dispose();
         }
     }
 
     private static void Render()
     {
-        _overlay.BeginFrame();
+        if (_settings.CompatRenderer != (_skia == null)) SetupRenderer();
+        var cv = Canvas;
+        if (_surface != null) _surface.Canvas.Clear(SkiaSharp.SKColors.Transparent); else _overlay.BeginFrame();
         if (!_hidden)
         {
             _canvas.G = _overlay.Graphics;
             if (_interactive)
             {
                 // Almost invisible backing so the arena catches the mouse while interact mode is on.
-                _canvas.FillRect(0, 0, _game.Width, _game.Height, new Rgba(0, 0, 0, 2));
+                cv.FillRect(0, 0, _game.Width, _game.Height, new Rgba(0, 0, 0, 2));
                 string tool = _settings.Hand switch
                 {
                     HandTool.Smite => "SMITE: click to call down lightning",
@@ -195,13 +203,38 @@ internal static class Program
                     HandTool.Food => "FOOD: click to drop a snack",
                     _ => "drag a fighter to throw it · click empty space to drop a weapon",
                 };
-                _canvas.Text($"Interact mode: {tool} · right-click to cheer one on · Ctrl+Alt+G changes the hand · Ctrl+Alt+I to stop",
+                cv.Text($"Interact mode: {tool} · right-click to cheer one on · Ctrl+Alt+G changes the hand · Ctrl+Alt+I to stop",
                     new Vec2(_game.Width / 2, 6), 8.5f, new Rgba(200, 120, 0), true);
             }
-            Painter.Draw(_game, _canvas, _settings.ShowHud);
-            if (_paused) _canvas.Text("paused  (Ctrl+Alt+P)", new Vec2(_game.Width / 2, _interactive ? 20 : 6), 9, new Rgba(60, 60, 70), true);
+            Painter.Draw(_game, cv, _settings.ShowHud);
+            if (_paused) cv.Text("paused  (Ctrl+Alt+P)", new Vec2(_game.Width / 2, _interactive ? 20 : 6), 9, new Rgba(60, 60, 70), true);
         }
+        _surface?.Canvas.Flush();
         _overlay.Present();
+    }
+
+    /// <summary>(Re)creates the Skia surface over the overlay's bitmap, or falls back to GDI+.</summary>
+    private static void SetupRenderer()
+    {
+        _surface?.Dispose(); _surface = null;
+        if (_settings.CompatRenderer) { _skia?.Dispose(); _skia = null; return; }
+        try
+        {
+            _skia ??= new StickmanBattles.Render.SkiaCanvas();
+            _skia.Scale = _uiScale;
+            var info = new SkiaSharp.SKImageInfo(_overlay.Width, _overlay.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul);
+            _surface = SkiaSharp.SKSurface.Create(info, _overlay.Bits, _overlay.Width * 4);
+            if (_surface == null) throw new InvalidOperationException("no surface");
+            _skia.C = _surface.Canvas;
+        }
+        catch (Exception e)
+        {
+            // SkiaSharp missing or broken on this PC: carry on with the old renderer.
+            System.Diagnostics.Debug.WriteLine("Skia unavailable: " + e.Message);
+            try { _skia?.Dispose(); } catch { }
+            _skia = null; _surface = null;
+            _settings.CompatRenderer = true;
+        }
     }
 
     private static void NewGame()
@@ -239,6 +272,7 @@ internal static class Program
         _overlay.Resize(x, y, w, h);
         _canvas.Scale = _uiScale;
         _canvas.ClearCache();
+        SetupRenderer();
         _game.Resize(w / _uiScale, h / _uiScale);
         UpdateWindowTerrain();
     }

@@ -26,6 +26,7 @@ public sealed partial class Game
     {
         var list = windows.Where(p => p.Height > 40 && p.Height < Height - 100 && p.Width >= 40).ToList();
         if (list.Count == _windows.Count && list.Zip(_windows).All(z => z.First == z.Second)) return;
+        CarryOnWindows(_windows, list);
         _windows = list;
         RebuildPlatforms();
     }

@@ -1,7 +1,7 @@
 namespace StickmanBattles.Core;
 
 /// <summary>Draws the game with procedural stickman poses.</summary>
-public static class Painter
+public static partial class Painter
 {
     private static readonly Rgba Halo = new(255, 255, 255, 150);
     private static readonly Rgba Steel = new(185, 192, 205);
@@ -13,6 +13,12 @@ public static class Painter
 
     public static void Draw(Game g, ICanvas c, bool hud = true)
     {
+        if (g.Shake > 0.01f && !g.Settings.ClassicLook)
+        {
+            float s = g.Shake * 14;
+            c = new ScaledCanvas(c, default, 1, new Vec2(MathF.Sin(g.Time * 71) * s, MathF.Cos(g.Time * 53) * s * 0.6f));
+        }
+        DrawBackdrop(g, c);
         DrawSky(g, c);
         foreach (var p in g.Platforms) if (p.Drawn) DrawPlatform(g, c, p);
         DrawGroundCover(g, c);
@@ -48,13 +54,33 @@ public static class Painter
         foreach (var f in g.Fighters) if (f.Alive) { DrawFighter(g, c, f); DrawLantern(g, c, f); }
         foreach (var p in g.Projectiles) DrawProjectile(c, p, g.Time);
         if (g.Saucer is { } ufo) DrawSaucer(g, c, ufo);
+        foreach (var pl in g.Planes) DrawPlane(g, c, pl);
+        if (g.TimeRiftLeft > 0) DrawRift(g, c);
         foreach (var s in g.Strikes) if (s.Fired) DrawStrike(g, c, s);
 
+        bool rich = c.Rich && !g.Settings.ClassicLook;
         foreach (var p in g.Particles)
-            c.FillCircle(p.Pos, p.Size, p.Color.WithAlpha(MathUtil.Clamp01(p.Life / p.MaxLife * 1.5f)));
+        {
+            float pa = MathUtil.Clamp01(p.Life / p.MaxLife * 1.5f);
+            if (rich && p.Color.R + p.Color.G > 400)
+            {
+                // sparks, embers and flames glow and add up
+                c.Additive(true);
+                c.Glow(p.Pos, p.Size * 4.5f, p.Color.WithAlpha(pa * 0.45f));
+                c.FillCircle(p.Pos, p.Size * 0.8f, p.Color.Lighter(0.5f).WithAlpha(pa));
+                c.Additive(false);
+            }
+            else c.FillCircle(p.Pos, p.Size, p.Color.WithAlpha(pa));
+        }
         foreach (var r in g.Rings)
         {
             float t = 1 - r.Life / r.MaxLife;
+            if (rich && t < 0.35f)
+            {
+                c.Additive(true);
+                c.Glow(r.Pos, r.Size * 0.9f, new Rgba(255, 240, 200, (byte)(110 * (1 - t / 0.35f))));
+                c.Additive(false);
+            }
             c.Circle(r.Pos, r.Size * MathUtil.EaseOut(t), r.Color.WithAlpha((1 - t) * 0.8f), 2.5f * (1 - t) + 0.5f);
         }
         DrawWeather(g, c);
@@ -75,6 +101,7 @@ public static class Painter
             if (g.Tournament != null) DrawBracket(g, c, g.Tournament);
             else DrawScoreboard(g, c);
             DrawCommentary(g, c);
+            DrawReplay(g, c);
             if (g.SuddenDeathOn) c.Text("SUDDEN DEATH", new Vec2(g.Width / 2, 10), 9, new Rgba(200, 30, 30, (byte)(170 + 80 * MathF.Sin(g.Time * 6))), true);
         }
         if (g.Settings.ShowLeaderboard) DrawLeaderboard(g, c);
@@ -268,6 +295,10 @@ public static class Painter
                 p.Crouch = 0.7f; p.ArmFront = 0.4f; p.WeaponAng = 0.2f;
                 p.BodyRot = f.DodgeDir * f.Facing * MathF.Tau * MathUtil.EaseOut(t);
                 break;
+            case FState.Dodge when f.Ducking:
+                // drop low, weapon up over the head
+                p.Crouch = 0.85f * MathF.Min(1, t * 5); p.Lean = 0.3f; p.ArmFront = -1.3f; p.WeaponAng = w.Ranged ? -0.4f : -0.15f;
+                break;
             case FState.Dodge:
                 // quick hop back: lean away, knees up a little
                 p.Lean = -0.25f; p.Crouch = 0.2f; p.Tuck = 0.35f * MathF.Sin(MathF.PI * t);
@@ -302,6 +333,13 @@ public static class Painter
             p.Tuck = Math.Max(p.Tuck, f.VY > 0 ? 0.55f : 0.3f);
             if (f.State == FState.Idle) { p.ArmBack = -1.0f; p.ArmFront = Math.Min(p.ArmFront, -0.3f); }
         }
+        if (f.ClimbTop >= 0 && f.State == FState.Idle)
+        {
+            // hand over hand up the side of a window
+            float c = MathF.Sin(f.Y * 0.09f);
+            p.ArmFront = -2.2f + 0.45f * c; p.ArmBack = -2.2f - 0.45f * c; p.WeaponAng = -2.6f;
+            p.Tuck = 0.25f + 0.25f * MathF.Abs(c); p.Lean = 0.12f; p.Crouch = 0.2f;
+        }
         return p;
     }
 
@@ -313,7 +351,7 @@ public static class Painter
         int dir = f.Facing;
         float gy = g.Ground - f.Y;
         bool riding = f.Horse != null && f.State != FState.Dead;
-        if (riding) { gy -= Fighter.SaddleHeight * k; p.Crouch = 0.4f; p.Tuck = 0; p.Kick = 0; p.Lunge = 0; p.Stance = 0; }
+        if (riding) { gy -= (f.Jeep ? 7 : Fighter.SaddleHeight) * k; p.Crouch = 0.4f; p.Tuck = 0; p.Kick = 0; p.Lunge = 0; p.Stance = 0; if (f.ChargeMode == 1) p.Lean += 0.35f; }
         Vec2 F(float angle, float len) => new(MathF.Cos(angle) * len * k * dir, MathF.Sin(angle) * len * k);
 
         var hip = new Vec2(f.X + dir * p.Lunge * 4 * k, gy - (30 - 9 * p.Crouch - 4 * p.Lunge - p.Bob) * k);
@@ -381,12 +419,103 @@ public static class Painter
     // front upper arm, front forearm, neck
     private static readonly float[] BoneWidth = { 3.4f, 2.8f, 3.5f, 2.9f, 4.1f, 3.0f, 2.5f, 3.1f, 2.6f, 3.0f };
 
+    // ---------------------------------------------------------------- v5 look: shaded, lit, outlined
+
+    /// <summary>Light comes from above and a little behind the viewer's left, like a desk lamp.</summary>
+    private static readonly Vec2 LightDir = new Vec2(-0.45f, -0.89f);
+
+    /// <summary>A tapered capsule (rounded at both ends) from a (radius ra) to b (radius rb).</summary>
+    private static Vec2[] Capsule(Vec2 a, Vec2 b, float ra, float rb)
+    {
+        var d = b - a; float len = d.Length;
+        var u = len > 0.01f ? d / len : new Vec2(1, 0);
+        var n = new Vec2(-u.Y, u.X);
+        const int seg = 5;
+        var pts = new Vec2[(seg + 1) * 2];
+        int i = 0;
+        for (int j = 0; j <= seg; j++) { float t = MathF.PI * j / seg; pts[i++] = b + (n * MathF.Cos(t) + u * MathF.Sin(t)) * rb; }
+        for (int j = 0; j <= seg; j++) { float t = MathF.PI * j / seg; pts[i++] = a + (n * -MathF.Cos(t) - u * MathF.Sin(t)) * ra; }
+        return pts;
+    }
+
+    /// <summary>The v5 body: a dark outline, then each limb shaded across its width with a rim of light on the lit side.</summary>
+    private static void DrawBodyV5(Game g, ICanvas c, Fighter f, Skeleton s, float k, float alpha, bool noLegs, bool metal)
+    {
+        var ink = new Rgba(18, 14, 30, (byte)(150 * alpha));
+        var baseCol = f.Color;
+        var outlines = new Vec2[Skeleton.Bones.Length][];
+        // order: far limbs, torso and near leg, near arm on top
+        int[] order = { 0, 1, 5, 6, 4, 9, 2, 3, 7, 8 };
+        foreach (int i in order)
+        {
+            if (noLegs && i < 4) continue;
+            var (a, b) = Skeleton.Bones[i];
+            float w = BoneWidth[i] * k * 0.62f;
+            float taper = i == 4 ? 0.82f : 0.74f;
+            outlines[i] = Capsule(s[a], s[b], w + 0.9f * k, w * taper + 0.9f * k);
+        }
+        foreach (int i in order) if (outlines[i] != null) c.FillPolygon(outlines[i], ink);
+        foreach (int i in order)
+        {
+            if (noLegs && i < 4) continue;
+            var (a, b) = Skeleton.Bones[i];
+            bool back = i is 0 or 1 or 5 or 6;
+            float w = BoneWidth[i] * k * 0.62f;
+            float taper = i == 4 ? 0.82f : 0.74f;
+            var col = back ? baseCol.Darker(0.62f) : baseCol;
+            var shape = Capsule(s[a], s[b], w, w * taper);
+            // shade across the limb: lit side brighter
+            var d = (s[b] - s[a]); var n = d.Length > 0.01f ? new Vec2(-d.Y, d.X) / d.Length : new Vec2(1, 0);
+            if (n.X * LightDir.X + n.Y * LightDir.Y < 0) n = n * -1;   // n now points toward the light
+            var mid = (s[a] + s[b]) * 0.5f;
+            var hi = metal ? col.Lighter(0.55f) : col.Lighter(back ? 0.12f : 0.32f);
+            var lo = col.Darker(back ? 0.7f : 0.6f);
+            c.FillPolygonGradient(shape, mid + n * w, hi.WithAlpha(alpha), mid - n * w, lo.WithAlpha(alpha));
+            if (!back)
+            {
+                // rim light along the lit edge
+                var rim = new Rgba(255, 236, 200, (byte)((metal ? 170 : 120) * alpha));
+                c.Line(s[a] + n * w * 0.55f, s[b] + n * w * taper * 0.55f, rim, Math.Max(0.6f, 0.55f * k));
+            }
+        }
+        // joints: knees and elbows get a little round cap so the limbs read as one piece
+        var joint = baseCol.Lighter(0.1f).WithAlpha(alpha);
+        if (!noLegs) c.FillCircle(s[Skeleton.Bones[2].Item2], BoneWidth[3] * k * 0.5f, joint);
+        c.FillCircle(s[Skeleton.Bones[7].Item2], BoneWidth[8] * k * 0.5f, joint);
+        c.FillCircle(s.HandF, 2.0f * k, baseCol.Lighter(0.15f).WithAlpha(alpha));
+        c.FillCircle(s.HandB, 1.8f * k, baseCol.Darker(0.6f).WithAlpha(alpha));
+    }
+
+    /// <summary>A shaded head with a crisp outline and a highlight.</summary>
+    private static void DrawHeadV5(ICanvas c, Fighter f, Vec2 head, float k, float alpha)
+    {
+        float r = 7.2f * k;
+        c.FillCircle(head, r + 1.0f * k, new Rgba(18, 14, 30, (byte)(150 * alpha)));
+        var col = f.Color;
+        c.FillCircleShaded(head, r, head + LightDir * r * 0.55f, col.Lighter(0.55f).WithAlpha(alpha), col.WithAlpha(alpha), col.Darker(0.55f).WithAlpha(alpha));
+        c.FillCircle(head + LightDir * r * 0.5f, 1.5f * k, new Rgba(255, 255, 255, (byte)(150 * alpha)));
+    }
+
     /// <summary>The fading swoosh behind a swinging weapon.</summary>
     private static void DrawTrail(ICanvas c, Fighter f, Rgba col, float alpha, float k)
     {
         var tr = f.Trail;
         if (tr.Count < 2 || f.State == FState.Dead) return;
         var tint = new Rgba((byte)((255 + col.R) / 2), (byte)((255 + col.G) / 2), (byte)((255 + col.B) / 2));
+        if (c.Rich)
+        {
+            // v5: a glowing swoosh that adds light where it passes
+            c.Additive(true);
+            for (int i = 1; i < tr.Count; i++)
+            {
+                float a = (float)i / (tr.Count - 1);
+                if ((tr[i] - tr[i - 1]).Length > 120 * k) continue;
+                c.Line(tr[i - 1], tr[i], tint.WithAlpha(alpha * a * 0.35f), (3f + 9f * a) * k);
+                c.Line(tr[i - 1], tr[i], new Rgba(255, 255, 255, (byte)(150 * alpha * a)), (1f + 2.2f * a) * k);
+            }
+            c.Additive(false);
+            return;
+        }
         for (int i = 1; i < tr.Count; i++)
         {
             float a = (float)i / (tr.Count - 1);
@@ -643,6 +772,11 @@ public static class Painter
         float alpha = FighterAlpha(f);
         if (alpha <= 0) return;
         if (f.IsBoss && f.BossKind == BossKind.Dragon) { DrawDragon(g, c, f, alpha); return; }
+        if (f.IsBoss && f.BossKind == BossKind.Tank) { DrawTank(g, c, f, alpha); return; }
+        if (f.IsBoss && f.BossKind == BossKind.Tentacle) { DrawTentacle(g, c, f, alpha); return; }
+        if (f.FrogUntil > g.Time && f.Alive) { DrawFrog(g, c, f, alpha); return; }
+        if (f.Burrowed) { DrawMound(g, c, f, alpha); return; }
+        if (f.Legend?.Key == "hydra") { DrawHydra(g, c, f, alpha); return; }
         var s = f.State == FState.Dead && f.Ragdoll != null ? f.Ragdoll.Pose() : ComputeSkeleton(g, f);
         float k = f.Size;
         int dir = f.Facing;
@@ -654,15 +788,18 @@ public static class Painter
         if (up.Length < 0.5f) up = new Vec2(0, -1);
         var fwd = new Vec2(-up.Y, up.X) * dir;
 
-        if (f.Horse is { } horseCol && f.State != FState.Dead)
+        if (f.Horse is { } horseCol && f.State != FState.Dead && !f.Jeep)
             DrawHorse(c, new Vec2(f.X, g.Ground - f.Y), dir, horseCol, Math.Abs(f.WalkVX) > 1 && !f.Airborne ? f.WalkPhase * 1.4f : -1, k, alpha, f.Color, f.Airborne);
         if (f.CapeGear is { } cape) DrawCape(g, c, f, s, cape, fwd, alpha);
+        if (f.Legend != null) DrawLegendBehind(g, c, f, s, up, fwd, k, alpha);
 
         // soft contact shadow under the feet (shrinks as they leave the ground)
         if (f.State != FState.Dead || f.Ragdoll == null)
         {
             float lift = MathUtil.Clamp01((f.Y - f.FloorY) / 120f);
-            c.FillEllipse(new Vec2(f.X, g.Ground - f.FloorY + 1), (13 - 6 * lift) * k, (2.6f - 1.2f * lift) * k, new Rgba(0, 0, 0, (byte)(60 * alpha * (1 - lift * 0.7f))));
+            if (c.Rich && !g.Settings.ClassicLook)
+                c.SoftEllipse(new Vec2(f.X, g.Ground - f.FloorY + 1), (15 - 7 * lift) * k, (3.2f - 1.4f * lift) * k, new Rgba(0, 0, 0, (byte)(95 * alpha * (1 - lift * 0.7f))));
+            else c.FillEllipse(new Vec2(f.X, g.Ground - f.FloorY + 1), (13 - 6 * lift) * k, (2.6f - 1.2f * lift) * k, new Rgba(0, 0, 0, (byte)(60 * alpha * (1 - lift * 0.7f))));
         }
         DrawTrail(c, f, col, alpha, k);
         var alien = f.Alien;
@@ -671,6 +808,10 @@ public static class Painter
 
         // Limbs taper (thicker near the body) and the far arm and leg are a shade darker, for a bit of depth.
         var far = f.Color.Darker(0.72f).WithAlpha(alpha);
+        bool v5 = c.Rich && !g.Settings.ClassicLook;
+        if (v5) DrawBodyV5(g, c, f, s, k, alpha, noLegs, alien != null || g.IsRobot(f));
+        else
+        {
         for (int i = 0; i < Skeleton.Bones.Length; i++)
         {
             var (a, b) = Skeleton.Bones[i];
@@ -691,16 +832,20 @@ public static class Painter
         if (!noLegs) { c.FillCircle(s.FootF, 1.9f * k, col); c.FillCircle(s.FootB, 1.8f * k, far); }
         c.FillCircle(s.Neck, 2f * k, col);
         c.FillCircle(s.Hip, 2.1f * k, col);
+        }
+        if (f.Jeep && f.Horse is { } jeepCol && f.State != FState.Dead) DrawJeep(c, new Vec2(f.X, g.Ground - f.Y), dir, jeepCol, f.WalkPhase * 2, k, alpha, true);
+        if (f.MechHp > 0 && f.State != FState.Dead) DrawMechFrame(g, c, f, s, k, alpha);
         bool robot = g.IsRobot(f) || alien != null;
         if (alien != null) DrawAlienFront(g, c, f, s, alien.Value, up, fwd, k, alpha, col);
         else if (robot) DrawRobotBits(c, f, s, up, fwd, k, alpha, col);
+        else if (v5) DrawHeadV5(c, f, s.Head, k, alpha);
         else
         {
             c.FillCircle(s.Head, 7 * k, col);
             // a soft highlight on the head
             c.FillCircle(s.Head - fwd * 1.6f * k + up * 2.2f * k, 2.4f * k, new Rgba(255, 255, 255, (byte)(55 * alpha)));
         }
-        if (f.ArmorGear is { } armor) DrawArmor(c, s, armor, fwd, k, alpha);
+        if (f.ArmorGear is { } armor) DrawArmor(c, s, armor, fwd, k, alpha, f);
         // eye, so you can tell which way they face
         if (robot) { }
         else if (f.State != FState.Dead) c.FillCircle(s.Head + fwd * 3 * k + up * k, 1.3f * k, new Rgba(255, 255, 255, (byte)(230 * alpha)));
@@ -713,7 +858,9 @@ public static class Painter
             c.Line(e - dx, e + dx, ink, 1); c.Line(e - dy, e + dy, ink, 1);
         }
         if (f.HatGear is { } hat) DrawHat(c, s.Head, up, fwd, hat, k, alpha, f.Color);
-        if (f.IsBoss && f.HatGear == null && !robot) DrawHat(c, s.Head, up, fwd, GearCatalog.Get("skull")!, k, alpha, f.Color);
+        if (f.Legend != null) DrawLegendFront(g, c, f, s, up, fwd, k, alpha);
+        if (f.Stone && f.FrozenUntil > g.Time) DrawStoneOver(c, s, k, alpha);
+        if (f.IsBoss && f.HatGear == null && !robot && f.Legend == null && !f.Minion) DrawHat(c, s.Head, up, fwd, GearCatalog.Get("skull")!, k, alpha, f.Color);
 
         if (f.InspiredUntil > g.Time && f.Alive)
         {
@@ -728,7 +875,7 @@ public static class Painter
             float pulse = 0.5f + 0.5f * MathF.Sin(f.StateTime * 30);
             c.FillCircle(s.HandF, (6 + 4 * pulse) * k, new Rgba(255, 200, 40, (byte)(90 * alpha)));
         }
-        if (f.Shield != null) DrawShield(c, f.Shield, s.HandB, dir, f.Color, alpha, k);
+        if (f.Shield != null) DrawShield(c, f.Shield, s.HandB, dir, f.Color, alpha, k, f.IsBoss || f.Legend != null || f.Record.Generation < 2 ? null : Game.CrestOf(f.Record, f.Color));
     }
 
     private static Vec2 Knee(Vec2 hip, Vec2 foot, int dir, float seg)
@@ -761,6 +908,7 @@ public static class Painter
             }
             return pts;
         }
+        if (DrawHatV5(c, g, k, alpha, owner, P, Dome)) return;
         switch (g.Look)
         {
             case GearLook.Headband:
@@ -822,7 +970,7 @@ public static class Painter
         }
     }
 
-    private static void DrawArmor(ICanvas c, Skeleton s, GearDef g, Vec2 fwd, float k, float alpha)
+    private static void DrawArmor(ICanvas c, Skeleton s, GearDef g, Vec2 fwd, float k, float alpha, Fighter? f = null)
     {
         var along = (s.Hip - s.Shoulder);
         var n = along.Normalized;
@@ -832,7 +980,21 @@ public static class Painter
         var bottom = s.Hip - n * 2 * k;
         var body = new[] { top + side * w0, top - side * w0, bottom - side * w1, bottom + side * w1 };
         var col = g.Color.WithAlpha(alpha);
-        c.FillPolygon(body, col);
+        if (g.Look == GearLook.RuneRobe)
+        {
+            // a robe hangs down past the hips
+            var hem = s.Hip + n * 9 * k;
+            body = new[] { top + side * w0, top - side * w0, hem - side * w1 * 1.5f, hem + side * w1 * 1.5f };
+        }
+        bool metal = g.Look is GearLook.Plate or GearLook.GoldArmor or GearLook.KnightPlate or GearLook.Chainmail or GearLook.VikingMail or GearLook.StarSuit;
+        if (metal && c.Rich)
+        {
+            // v5 sheen: light catches the front edge
+            var mid = Vec2.Lerp(top, bottom, 0.5f);
+            c.FillPolygonGradient(body, mid + fwd * w0, g.Color.Lighter(0.45f).WithAlpha(alpha), mid - fwd * w0, g.Color.Darker(0.7f).WithAlpha(alpha));
+        }
+        else c.FillPolygon(body, col);
+        if (DrawArmorV5(c, s, g, fwd, k, alpha, f, top, bottom, side, w0, w1, n)) return;
         switch (g.Look)
         {
             case GearLook.Leather:
@@ -868,6 +1030,7 @@ public static class Painter
         var col = cape.Look == GearLook.RoyalCape ? cape.Color : f.Color.Darker(0.7f);
         c.FillPolygon(new[] { b, a, tip1, tip2 }, col.WithAlpha(alpha * 0.95f));
         if (cape.Look == GearLook.RoyalCape) c.Line(tip1, tip2, Gold.WithAlpha(alpha), 1.6f * k);
+        else if (f.Record.AccentColor is { } acc) { c.Line(tip1, tip2, acc.WithAlpha(alpha), 2f * k); c.Line(a, tip1, acc.WithAlpha(alpha * 0.8f), 1f * k); }
     }
 
     // ---------------------------------------------------------------- weapons
@@ -1178,6 +1341,9 @@ public static class Painter
                 c.FillCircle(top, 3.2f * k, core.WithAlpha(alpha * (0.4f + 0.6f * charge)));
                 break;
             }
+            default:
+                DrawWeaponV5(c, f, hand, wd, edge, alpha, k, time, t, baseAng);
+                break;
         }
     }
 
@@ -1200,7 +1366,17 @@ public static class Painter
         c.FillCircle(fuse, (1.5f + sp) * k, new Rgba(255, 200, 60, (byte)(220 * alpha)));
     }
 
-    private static void DrawShield(ICanvas c, ShieldDef s, Vec2 hand, int dir, Rgba owner, float alpha, float k)
+    private static void DrawShield(ICanvas c, ShieldDef s, Vec2 hand, int dir, Rgba owner, float alpha, float k, Crest? crest = null)
+    {
+        DrawShieldBase(c, s, hand, dir, owner, alpha, k);
+        if (crest is { } cr && s.Shape != ShieldShape.Riot)
+        {
+            float r = s.Shape switch { ShieldShape.Buckler => 4.5f, ShieldShape.Round => 7, ShieldShape.Kite => 6, _ => 6.5f } * k;
+            DrawCrest(c, hand + new Vec2(dir * 3 * k, s.Shape == ShieldShape.Kite ? -1 * k : 0), r, cr, alpha, small: true);
+        }
+    }
+
+    private static void DrawShieldBase(ICanvas c, ShieldDef s, Vec2 hand, int dir, Rgba owner, float alpha, float k)
     {
         var center = hand + new Vec2(dir * 3 * k, 0);
         var face = owner.Darker(0.75f).WithAlpha(alpha);
@@ -1227,6 +1403,11 @@ public static class Painter
                 c.FillRect(center.X - 8 * k, center.Y - 20 * k, 16 * k, 38 * k, rim);
                 c.FillRect(center.X - 6.5f * k, center.Y - 18.5f * k, 13 * k, 35 * k, face);
                 break;
+            case ShieldShape.Riot:
+                c.FillRect(center.X - 8.5f * k, center.Y - 22 * k, 17 * k, 42 * k, new Rgba(40, 45, 55).WithAlpha(alpha));
+                c.FillRect(center.X - 7 * k, center.Y - 20.5f * k, 14 * k, 39 * k, new Rgba(170, 200, 220, (byte)(120 * alpha)));
+                c.FillRect(center.X - 7 * k, center.Y - 12 * k, 14 * k, 3 * k, new Rgba(240, 240, 245, (byte)(200 * alpha)));
+                break;
         }
     }
 
@@ -1239,6 +1420,13 @@ public static class Painter
     {
         float hum = 0.85f + 0.15f * MathF.Sin(time * 37);
         var bright = new Rgba((byte)Math.Min(255, col.R + 60), (byte)Math.Min(255, col.G + 60), (byte)Math.Min(255, col.B + 60));
+        if (c.Rich)
+        {
+            c.Additive(true);
+            c.Glow((a + b) * 0.5f, ((b - a).Length * 0.6f + 8) , bright.WithAlpha(alpha * 0.35f * hum));
+            c.Line(a, b, bright.WithAlpha(alpha * 0.35f * hum), 12f * k);
+            c.Additive(false);
+        }
         c.Line(a, b, bright.WithAlpha(alpha * 0.28f * hum), 8.5f * k);
         c.Line(a, b, bright.WithAlpha(alpha * 0.9f), 4f * k);
         c.Line(a, b, new Rgba(255, 255, 255, (byte)(255 * alpha)), 1.7f * k);
@@ -1249,6 +1437,7 @@ public static class Painter
 
     public static void DrawProjectile(ICanvas c, Projectile p, float time)
     {
+        if (DrawProjectileV5(c, p, time)) return;
         switch (p.Kind)
         {
             case WeaponShape.ThrowingAxe:
@@ -1316,12 +1505,12 @@ public static class Painter
     public static void DrawArrow(ICanvas c, Vec2 pos, float angle, WeaponShape kind, float alpha)
     {
         var d = Vec2.Polar(angle, 1);
-        float len = kind == WeaponShape.Bow ? 22 : kind == WeaponShape.Javelin ? 36 : 13;
+        float len = kind == WeaponShape.Bow ? 22 : kind is WeaponShape.Javelin or WeaponShape.SunSpear ? 36 : 13;
         c.Line(pos - d * len, pos, Halo.WithAlpha(alpha * 0.8f), 3.6f);
-        c.Line(pos - d * len, pos, (kind is WeaponShape.Bow or WeaponShape.Javelin ? Wood : DarkSteel).WithAlpha(alpha), 1.6f);
+        c.Line(pos - d * len, pos, (kind is WeaponShape.Bow or WeaponShape.Javelin ? Wood : kind == WeaponShape.SunSpear ? new Rgba(220, 180, 80) : DarkSteel).WithAlpha(alpha), 1.6f);
         var n = new Vec2(-d.Y, d.X);
         c.FillPolygon(new[] { pos + d * 6, pos + n * 3 - d * 1, pos - n * 3 - d * 1 }, DarkSteel.WithAlpha(alpha));
-        if (kind == WeaponShape.Javelin) return;
+        if (kind is WeaponShape.Javelin or WeaponShape.SunSpear) return;
         // fletching sweeps backward from the shaft
         c.Line(pos - d * (len - 5), pos - d * (len + 1) + n * 3f, new Rgba(220, 60, 60, (byte)(255 * alpha)), 1.4f);
         c.Line(pos - d * (len - 5), pos - d * (len + 1) - n * 3f, new Rgba(220, 60, 60, (byte)(255 * alpha)), 1.4f);
@@ -1346,6 +1535,7 @@ public static class Painter
     {
         var floor = new Vec2(s.X, g.Ground - s.FloorY);
         float top = Math.Max(2, floor.Y - 320);
+        if (s.Meteor) { DrawMeteor(g, c, s, floor); return; }
         if (!s.Fired)
         {
             float pulse = 0.5f + 0.5f * MathF.Sin(g.Time * 25);
@@ -1366,6 +1556,31 @@ public static class Painter
         for (int i = 0; i < n; i++) c.Line(pts[i], pts[i + 1], new Rgba(150, 200, 255, (byte)(130 * a)), 8);
         for (int i = 0; i < n; i++) c.Line(pts[i], pts[i + 1], new Rgba(255, 255, 255, (byte)(255 * a)), 2.6f);
         c.FillEllipse(floor, 24, 5, new Rgba(200, 225, 255, (byte)(160 * a)));
+    }
+
+    private static void DrawMeteor(Game g, ICanvas c, Strike s, Vec2 floor)
+    {
+        if (s.Fired)
+        {
+            float a = MathUtil.Clamp01(s.BoltTime / 0.5f);
+            c.FillEllipse(floor, 34 * (1.4f - a * 0.4f), 6, new Rgba(60, 40, 30, (byte)(150 * a))); // crater
+            if (c.Rich) c.Glow(floor + new Vec2(0, -10), 60 * (1.3f - a * 0.3f), new Rgba(255, 140, 40, (byte)(170 * a)));
+            return;
+        }
+        float k = MathUtil.Clamp01(1 - s.Timer / 0.9f);
+        float pulse = 0.5f + 0.5f * MathF.Sin(g.Time * 20);
+        c.FillEllipse(floor, 22, 4, new Rgba(255, 120, 40, (byte)(60 + 80 * pulse))); // target glow
+        var start = new Vec2(floor.X - 180, Math.Max(-40, floor.Y - 520));
+        var pos = start + (floor - start) * (k * k);
+        var dir = (floor - start) / Math.Max(1, (floor - start).Length);
+        for (int i = 6; i >= 1; i--)
+        {
+            var tp = pos - dir * (i * 9);
+            c.FillCircle(tp, 9 - i * 0.9f, new Rgba(255, (byte)(200 - i * 20), 60, (byte)(200 - i * 28)));
+        }
+        if (c.Rich) c.Glow(pos, 30, new Rgba(255, 150, 50, 160));
+        c.FillCircle(pos, 9, new Rgba(90, 60, 45));
+        c.FillCircle(pos + new Vec2(-2, -2), 4, new Rgba(140, 100, 70));
     }
 
     private static void DrawPlatform(Game g, ICanvas c, Platform p)
@@ -1526,6 +1741,7 @@ public static class Painter
         {
             if (!HasLantern(g, f)) continue;
             var p = LanternPos(g, f);
+            if (c.Rich) { c.Additive(true); c.Glow(p, 80 * flick, new Rgba(255, 190, 90, (byte)(70 * a))); c.Additive(false); continue; }
             c.FillCircle(p, 46 * flick, new Rgba(255, 200, 90, (byte)(16 * a)));
             c.FillCircle(p, 30 * flick, new Rgba(255, 200, 90, (byte)(20 * a)));
             c.FillCircle(p, 16 * flick, new Rgba(255, 210, 110, (byte)(30 * a)));
@@ -2096,6 +2312,8 @@ public static class Painter
     private static void DrawAnimal(Game g, ICanvas c, Animal a)
     {
         if (a.Kind == AnimalKind.Drone) { DrawDrone(g, c, a); return; }
+        if (a.Kind == AnimalKind.Jeep) { DrawJeep(c, new Vec2(a.X, g.Ground - a.Y), a.Facing, a.Color, a.Phase, 1, 1, false); return; }
+        if (a.Kind == AnimalKind.MechSuit) { DrawMechPod(g, c, a); return; }
         if (a.Kind == AnimalKind.Horse) { DrawHorse(c, new Vec2(a.X, g.Ground - a.Y), a.Facing, a.Color, a.State == AnimalState.Flee ? a.Phase : -1, 1f, 1f, null); return; }
         var foot = new Vec2(a.X, g.Ground - a.Y);
         int d = a.Facing;
@@ -2109,6 +2327,9 @@ public static class Painter
             _ => 1.35f,
         };
         c = new ScaledCanvas(c, foot, k);
+        bool richA = c.Rich && !g.Settings.ClassicLook;
+        if (richA && !a.Airborne && a.Kind is AnimalKind.Dog or AnimalKind.Cat or AnimalKind.Skeleton)
+            c.SoftEllipse(foot + new Vec2(0, 1), 11, 2.2f, new Rgba(0, 0, 0, 70));
         switch (a.Kind)
         {
             case AnimalKind.Skeleton:
@@ -2151,7 +2372,8 @@ public static class Painter
                     var t0 = foot + new Vec2(-d * 6, -2); var t1 = foot + new Vec2(-d * 13, -1); var t2 = foot + new Vec2(-d * (14 + sway * 0.3f), -7 + sway);
                     c.FillEllipse(body, 6.5f, 8.5f, halo); c.FillCircle(head, 6, halo);
                     c.Line(t0, t1, halo, 4); c.Line(t1, t2, halo, 4);
-                    c.FillEllipse(body, 5, 7, col);
+                    if (richA) c.FillCircleShaded(body, 6f, body + new Vec2(-2, -4), col.Lighter(0.3f), col, col.Darker(0.7f));
+                    else c.FillEllipse(body, 5, 7, col);
                     c.Line(t0, t1, col, 2.4f); c.Line(t1, t2, col, 2.4f);
                     c.Line(foot + new Vec2(d * 1, -3), foot + new Vec2(d * 2.5f, 0), dark, 1.8f);
                     c.FillCircle(head, 4.5f, col);
@@ -2208,9 +2430,17 @@ public static class Painter
                 c.FillCircle(head, 6.2f, halo);
                 foreach (var (p0, p1) in legs) c.Line(p0, p1, col.Darker(0.85f), 2.2f);
                 c.Line(back, front, col, 4.6f);
+                if (richA) c.Line(back + new Vec2(d * 1, -1.5f), front + new Vec2(-d * 1, -1.5f), col.Lighter(0.35f).WithAlpha(0.8f), 1.4f);
                 c.Line(front, neck, col, 3.4f);
                 c.Line(back, tailTip, col, 1.8f);
-                c.FillCircle(head, 4.6f, col);
+                if (richA) c.FillCircleShaded(head, 4.6f, head + new Vec2(-1.5f, -2.5f), col.Lighter(0.35f), col, col.Darker(0.7f));
+                else c.FillCircle(head, 4.6f, col);
+                if (!run && !bite && a.State != AnimalState.Hurt)
+                {
+                    // panting, tongue out
+                    float pant = MathF.Abs(MathF.Sin(g.Time * 9 + a.X));
+                    c.FillEllipse(head + new Vec2(d * 6, 4 + pant), 1.4f, 2.2f + pant, new Rgba(230, 90, 110));
+                }
                 c.FillPolygon(new[] { head + new Vec2(d * 2, -1), head + new Vec2(d * 9, bite ? 1 : 0.5f), head + new Vec2(d * 8, 3.5f), head + new Vec2(d * 2, 3) }, col);
                 c.FillPolygon(new[] { head + new Vec2(-d * 1, -3), head + new Vec2(-d * 4, -8), head + new Vec2(-d * 4, -2) }, col.Darker(0.7f));
                 c.FillCircle(head + new Vec2(d * 1.5f, -1), 0.9f, new Rgba(20, 20, 20));
@@ -2278,8 +2508,14 @@ public static class Painter
         top = Math.Max(10, top);
         float x = Math.Clamp(f.X, 30, g.Width - 30);
         bool king = g.Mode == GameMode.Duel && g.Tournament == null && g.CurrentReign?.King == f.Name;
-        string label = f.Alien != null ? f.Shown : f.IsBoss ? $"BOSS {f.Shown}" : f.Streak >= 2 ? $"{f.Shown} Lv{f.Level}  x{f.Streak}" : $"{f.Shown} Lv{f.Level}";
+        string label = f.Alien != null || f.Minion ? f.Shown : f.Legend != null ? (f.IsBoss ? $"{f.Shown} {f.Legend.Title}" : $"{f.Shown} {f.Legend.Title}") : f.IsBoss ? $"BOSS {f.Shown}" : f.Streak >= 2 ? $"{f.Shown} Lv{f.Level}  x{f.Streak}" : $"{f.Shown} Lv{f.Level}";
         c.Text(label, new Vec2(x, top), 9.5f, f.Color, true);
+        int stars = Game.Stars(f);
+        if (stars > 0 && g.Settings.ShowStars)
+        {
+            float sx = x - (stars - 1) * 4.5f;
+            for (int i = 0; i < stars; i++) DrawStar(c, new Vec2(sx + i * 9, top - 8), 3.4f, Gold);
+        }
         c.Text(f.Loadout.Describe, new Vec2(x, top + 11), 7.5f, new Rgba(70, 70, 80), true);
         if (king)
         {
@@ -2297,7 +2533,15 @@ public static class Painter
             c.FillRect(x - bw / 2, by + 7, bw * MathUtil.Clamp01(f.Stamina / Fighter.MaxStamina), 1.5f,
                 f.Exhausted ? new Rgba(220, 120, 30, 220) : new Rgba(200, 190, 40, 200));
         if (f.Weapon.Ranged && !f.Loaded)
-            c.FillRect(x - bw / 2, by + 5, bw * (1 - MathUtil.Clamp01(f.ReloadLeft / f.Weapon.ReloadTime)), 1.5f, new Rgba(90, 90, 200, 200));
+            c.FillRect(x - bw / 2, by + 5, bw * (1 - MathUtil.Clamp01(f.ReloadLeft / (f.AmmoFor == f.Weapon && f.Ammo <= 0 ? f.Weapon.MagReload : f.Weapon.ReloadTime))), 1.5f, new Rgba(90, 90, 200, 200));
+        if (f.MechHp > 0) c.FillRect(x - bw / 2, by - 3, bw * MathUtil.Clamp01(f.MechHp / f.MechMax), 2, new Rgba(60, 180, 240, 230));
+    }
+
+    private static void DrawStar(ICanvas c, Vec2 at, float r, Rgba col)
+    {
+        var pts = new Vec2[10];
+        for (int i = 0; i < 10; i++) pts[i] = at + Vec2.Polar(-MathF.PI / 2 + i * MathF.PI / 5, i % 2 == 0 ? r : r * 0.45f);
+        c.FillPolygon(pts, col);
     }
 
     private static void DrawScoreboard(Game g, ICanvas c)
@@ -2305,7 +2549,7 @@ public static class Painter
         string text;
         if (g.Mode == GameMode.Teams) text = $"Red team {g.TeamKOs[0]}   Blue team {g.TeamKOs[1]}";
         else if (g.Mode == GameMode.Duel && g.CurrentReign is { } r) text = $"King of the hill: {r.KingName} ({r.Survived} beaten)";
-        else text = string.Join("   ", g.Fighters.Where(f => !f.IsBoss).Select(f => $"{f.Shown} {f.Record.Wins}"));
+        else text = string.Join("   ", g.Fighters.Where(f => !f.IsBoss && f.Legend == null).Select(f => $"{f.Shown} {f.Record.Wins}"));
         var bet = g.OpenBet;
         if (bet != null) text += $"     Bet: {bet.Amount} on {bet.PickName}";
         float x = g.Settings.ShowLeaderboard && g.Settings.LeaderboardCorner == Corner.TopLeft ? g.Width / 2 - 100 : 8;

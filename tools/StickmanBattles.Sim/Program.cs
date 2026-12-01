@@ -131,6 +131,8 @@ static void Stats(int rounds)
     foreach (var (w, s) in weaponWins.OrderByDescending(kv => kv.Value.w / (double)Math.Max(1, kv.Value.w + kv.Value.l)))
         Console.WriteLine($"  {w,-10} {s.w,4} / {s.l,-4} {100.0 * s.w / Math.Max(1, s.w + s.l),5:F1}%");
     Console.WriteLine($"Parries per round: first quarter {parriesEarly / (rounds / 4.0):F2}, last quarter {parriesLate / (rounds / 4.0):F2}");
+    Console.WriteLine($"Dodge kinds: backsteps {game.DodgeCount[0]}, ducks {game.DodgeCount[1]}, rolls {game.DodgeCount[2]}, vaults {game.DodgeCount[3]}");
+    Console.WriteLine($"Heal retreats started: {game.HealRetreatsStarted}");
     Console.WriteLine($"Dodges per round:  first quarter {dodgesEarly / (rounds / 4.0):F2}, last quarter {dodgesLate / (rounds / 4.0):F2}");
     Console.WriteLine("Action mix (first half -> second half):");
     for (int a = 0; a < Brain.ActionCount; a++)
@@ -211,11 +213,12 @@ static void Soak(int minutes, string modeName)
     // Everything on: terrain, bosses, tournaments, pets, critters, plus random player pokes.
     var settings = new Settings
     {
-        Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = EventRate.Often, Tournaments = EventRate.Often,
-        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, WorldEvents = EventRate.Often,
+        Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"), Tournaments = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
+        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, WorldEvents = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
     };
     var save = new SaveData();
     var g = new Game(1600, 700, settings, save, 11);
+    if (Environment.GetEnvironmentVariable("WINDOWS") is { } wins) { settings.Terrain = TerrainMode.Both; g.SetWindowPlatforms(ParseWindows(wins)); }
     var rng = new Random(3);
     int speech = 0; var seen = new HashSet<Speech>();
     long critSum = 0, catSum = 0, dogSum = 0;
@@ -258,11 +261,14 @@ static void Soak(int minutes, string modeName)
             if (float.IsNaN(f.X) || float.IsNaN(f.Y) || f.Y < -1 || f.X < -200 || f.X > g.Width + 200) throw new Exception($"bad fighter {f.Name} {f.X} {f.Y} {f.State}");
         if (i % (60 * 60 * 5) == 0) Console.WriteLine($"t={g.Time / 60:F0}min rounds {save.Rounds} fighters {g.Fighters.Count} platforms {g.Platforms.Count} tournament {(g.Tournament != null)} points {save.Points}");
     }
+    Console.WriteLine("events per hour: " + string.Join(", ", Game.EventKinds.Select(k => $"{k.Key} {save.EventCounts.GetValueOrDefault(k.Key) * 60.0 / minutes:F1} (set {k.Rate(g.RateOf(k)):F1})")));
+    Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
     Console.WriteLine($"speech bubbles {speech}, fort levels {string.Join("/", save.FortLevels)}");
     Console.WriteLine($"on screen on average: critters {critSum / (double)frames:F1} (cats {catSum / (double)frames:F1}), dogs {dogSum / (double)frames:F1}");
     foreach (var r in save.Fighters.Values) Console.WriteLine($"  {r.Shown,-6} Lv{r.Level} W{r.Wins} L{r.Losses} hat={r.Hat} armor={r.Armor} cape={r.Cape} rival={r.Rival} reads={r.Reads.Count} weapons={r.WeaponStats.Count}");
+    foreach (var r in save.Fighters.Values.Where(r => r.Generation > 1).Take(4)) Console.WriteLine($"    {r.Shown}: {Game.Lineage(r)} | str {r.Genes.Strength:F2} tough {r.Genes.Toughness:F2} spd {r.Genes.Speed:F2} reach {r.Genes.Reach:F2} reflex {r.Genes.Reflex:F2} gifts [{string.Join(",", r.Genes.Gifts)}] flaws [{string.Join(",", r.Genes.Flaws)}] tree {r.Tree.Count} retireAt {r.RetireAt}");
     Console.WriteLine(string.Join(", ", texts.OrderByDescending(kv => kv.Value).Take(400).Select(kv => $"{kv.Key}:{kv.Value}")));
     Console.WriteLine($"longest reign: {save.Reigns.OrderByDescending(r => r.Survived).FirstOrDefault()?.KingName} {save.Reigns.Max(r => (int?)r.Survived)}");
     var path = Path.Combine(Path.GetTempPath(), "soak-save.json");
@@ -283,9 +289,12 @@ static void Show(string dir, string modeName, int count, int seed)
     };
     var g = new Game(900, float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
     if (Environment.GetEnvironmentVariable("CLOCK") is { } clock) { var when = DateTime.Parse(clock, CultureInfo.InvariantCulture); g.Clock = () => when; }
+    if (Environment.GetEnvironmentVariable("WINDOWS") is { } wins) { settings.Terrain = TerrainMode.Windows; g.SetWindowPlatforms(ParseWindows(wins)); }
+    if (Environment.GetEnvironmentVariable("BACKDROP") is { } bd) settings.Backdrop = Enum.Parse<Backdrop>(bd);
+    if (Environment.GetEnvironmentVariable("CLASSIC") == "1") settings.ClassicLook = true;
     if (Environment.GetEnvironmentVariable("WEATHER") is { } wx) settings.Weather = Enum.Parse<WeatherSetting>(wx);
-    string[] hats = { "viking", "wizard", "tophat", "crown", "pirate", "party", "helmet", "skull" };
-    string[] armor = { "plate", "leather", "chain", "gold", "", "plate", "chain", "leather" };
+    string[] hats = Environment.GetEnvironmentVariable("HATS")?.Split(',') ?? new[] { "viking", "wizard", "tophat", "crown", "pirate", "party", "helmet", "skull" };
+    string[] armor = Environment.GetEnvironmentVariable("ARMORS")?.Split(',') ?? new[] { "plate", "leather", "chain", "gold", "", "plate", "chain", "leather" };
     int i = 0;
     foreach (var r in save.Fighters.Values)
     {
@@ -306,6 +315,8 @@ static void Show(string dir, string modeName, int count, int seed)
     if (Environment.GetEnvironmentVariable("BOSS") == "dragon") g.SummonDragon();
     if (Environment.GetEnvironmentVariable("BOSS") == "robot") g.SummonRobot();
     if (Environment.GetEnvironmentVariable("BOSS") == "aliens") g.StartInvasion();
+    if (Environment.GetEnvironmentVariable("EVENT") is { } evs)
+        foreach (var ev in evs.Split(',')) Console.WriteLine($"event {ev}: " + (ev.StartsWith("legend:") ? g.SummonLegend(ev[7..]) : Game.EventKinds.First(k => k.Key == ev).Start(g)));
     if (Environment.GetEnvironmentVariable("BOSS") == "zoo") g.InvadeWith(Enum.GetValues<AlienKind>());
     if (Environment.GetEnvironmentVariable("ROBOTS") is { } robots)
         foreach (var idx in robots.Split(',')) g.Fighters[int.Parse(idx)].Record.Robot = true;
@@ -330,9 +341,46 @@ static void Show(string dir, string modeName, int count, int seed)
     for (int n = 0; n < count; n++)
     {
         for (float t = 0; t < step; t += Dt) g.Update(Dt);
+        if (Environment.GetEnvironmentVariable("TRACE") == "1") Console.WriteLine($"{g.Time,5:F1} " + string.Join(" | ", g.Fighters.Select(f => $"{f.Shown} x{f.X,4:F0} {f.State,-7} cm{f.ChargeMode} vx{f.WalkVX + f.KX,4:F0} h{(f.Horse != null ? 1 : 0)}")));
+        if (Environment.GetEnvironmentVariable("PNG") == "1") { PngFrame(g, Path.Combine(dir, $"{n:D4}.png")); continue; }
         var cv = new SvgCanvas(1.5f);
         Painter.Draw(g, cv);
         File.WriteAllText(Path.Combine(dir, $"{n:D4}.svg"), cv.Finish(g.Width, g.Height));
     }
     Console.WriteLine(string.Join(" | ", g.Fighters.Select(f => $"{f.Shown} {f.Loadout.Describe} {f.State} y{f.Y:F0}")) + $" animals {g.Animals.Count} platforms {g.Platforms.Count}");
+}
+
+/// <summary>Window ledges for the test bench: "left-right@height,..."</summary>
+static List<Platform> ParseWindows(string spec) => spec.Split(',').Select(w =>
+{
+    var lr = w.Split('@'); var x = lr[0].Split('-');
+    return new Platform(float.Parse(x[0], CultureInfo.InvariantCulture), float.Parse(x[1], CultureInfo.InvariantCulture), float.Parse(lr[1], CultureInfo.InvariantCulture), Drawn: false, "window");
+}).ToList();
+
+/// <summary>Renders one frame with the real Skia renderer over a stand-in desktop (wallpaper, windows, taskbar).</summary>
+static void PngFrame(Game g, string path)
+{
+    const float k = 1.5f;
+    int w = (int)(g.Width * k), h = (int)(g.Height * k);
+    using var surf = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(w, h, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Premul));
+    var sc = surf.Canvas;
+    if (Environment.GetEnvironmentVariable("BG") != "none")
+    {
+        using var p = new SkiaSharp.SKPaint { IsAntialias = true };
+        p.Shader = SkiaSharp.SKShader.CreateLinearGradient(new(0, 0), new(w, h), new[] { new SkiaSharp.SKColor(58, 111, 176), new SkiaSharp.SKColor(143, 182, 220) }, SkiaSharp.SKShaderTileMode.Clamp);
+        sc.DrawRect(0, 0, w, h, p);
+        p.Shader = null;
+        foreach (var pl in g.Platforms.Where(q => q.Label == "window"))
+        {
+            float top = (g.Ground - pl.Height) * k;
+            p.Color = new SkiaSharp.SKColor(245, 247, 250, 240); sc.DrawRect((pl.Left - 2) * k, top, (pl.Width + 4) * k, h - top, p);
+            p.Color = new SkiaSharp.SKColor(225, 230, 238); sc.DrawRect((pl.Left - 2) * k, top, (pl.Width + 4) * k, 18 * k, p);
+        }
+    }
+    using var cv = new StickmanBattles.Render.SkiaCanvas { C = sc, Scale = k };
+    Painter.Draw(g, cv);
+    using var img = surf.Snapshot();
+    using var data = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90);
+    using var fs = File.Create(path);
+    data.SaveTo(fs);
 }

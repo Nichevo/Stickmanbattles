@@ -182,6 +182,7 @@ public sealed partial class Game
     private void DropLoadout(Fighter loser)
     {
         if (loser.Alien is { } ak && NaturalWeapon(ak)) return;   // you can't pick up jaws
+        if (loser.IsBoss && loser.BossKind is BossKind.Dragon or BossKind.Tank or BossKind.Tentacle || loser.Legend?.Key == "hydra") return;
         if (!loser.IsBoss && _rng.NextDouble() > 0.35) return;
         Pickups.Add(new Pickup
         {
@@ -209,11 +210,7 @@ public sealed partial class Game
             if (score > bestScore) { bestScore = score; best = p; }
         }
         if (best == null) return false;
-        float landX = Math.Clamp(f.X, best.Left + 14, best.Right - 14);
-        float takeoff = Math.Clamp(landX, Math.Max(cur.Left + 4, 12), Math.Min(cur.Right - 4, Width - 12));
-        if (Math.Abs(f.X - takeoff) > 8) { f.WalkVX = Math.Sign(takeoff - f.X) * f.WalkSpeed; return true; }
-        f.LeapCooldown = 3f;
-        Jump(f, landX, best.Height);
+        if (GoUp(f, cur, best)) f.LeapCooldown = 3f;
         return true;
     }
 

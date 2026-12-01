@@ -85,9 +85,24 @@ public sealed class Fighter
     public bool HitLanded;
     public bool Loaded = true;
     public float ReloadLeft;
+    // v5 guns: shots left in the magazine (for AmmoFor), and the rest of a burst still to come
+    public int Ammo;
+    public WeaponDef? AmmoFor;
+    public int BurstLeft;
+    public float BurstTimer, BurstDmg;
+    // v5 enchantments
+    public int Chill;                // frost stacks; three freeze you solid
+    public float ChillUntil, FrozenUntil, RootedUntil, BlindUntil;
+    public bool ShrugUsed;           // viking set: the first stagger of a fight is ignored
     public float DodgeCooldown;
     public int DodgeDir = -1; // -1 = backward, +1 = forward
     public bool Rolling;       // a full roll (rare, evades everything) rather than a quick backstep
+    public bool Ducking;
+    public float ClimbTop = -1, ClimbX, ClimbLandX;   // scaling the side of a window (ClimbTop < 0 = not climbing)
+    public Platform? Perch;    // a high ledge it has decided to climb up to
+    public float PerchCooldown = 20, PerchGiveUp;
+    public int ChargeMode, ChargeDir;
+    public bool ChargeStruck;   // on horseback: 1 charging in, 2 wheeling away to make room for the next charge       // crouched low: shots and flat cuts pass overhead
     public float RollCooldown;
     public float HopY;          // small hop drawn on top of the floor height (backsteps, victory jumps)
     public Animal? Pet;
@@ -111,25 +126,60 @@ public sealed class Fighter
     public readonly List<Decision> Open = new();
 
     public bool Alive => State != FState.Dead;
-    public bool Targetable => State is not (FState.Dead or FState.Entering or FState.Grabbed or FState.Thrown or FState.Waiting);
+    public bool Targetable => !Burrowed && State is not (FState.Dead or FState.Entering or FState.Grabbed or FState.Thrown or FState.Waiting);
     public bool Free => State is FState.Idle;
     public bool OnFire(float time) => BurnUntil > time;
+    /// <summary>Set every tick from chill and roots.</summary>
+    public float SlowMul = 1f;
+
+    public void ClearAilments()
+    {
+        Chill = 0; ChillUntil = FrozenUntil = RootedUntil = BlindUntil = 0; SlowMul = 1;
+        BurstLeft = 0; AmmoFor = null; ShrugUsed = false; ArmorWear = 0;
+        FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; HealRetreats = 0; BaitUntil = 0;
+        if (MechMax > 0) { Size = MechSize > 0 ? MechSize : 1; MechHp = MechMax = 0; }
+    }
 
     /// <summary>0..1, grows with fights fought: faster reactions, better parry timing, more combos.</summary>
-    public float Skill => IsBoss ? 0.6f : Math.Min(1f, (Record.Wins + Record.Losses) / 60f);
+    public float Skill => Legend != null ? 0.9f : IsBoss ? 0.6f : Math.Min(1f, (Record.Wins + Record.Losses) / 60f);
     public int Level => Record.Level;
 
-    public float MaxHp => IsBoss ? BossHp : BaseHp + (LevelBonuses ? Math.Min(20f, (Level - 1) * 1.5f) : 0f);
-    public float DamageMul => (IsBoss ? 1.2f : 1f) * (LevelBonuses ? 1f + Math.Min(0.1f, (Level - 1) * 0.01f) : 1f);
+    public float MaxHp => IsBoss ? BossHp : (G?.Toughness ?? 1f) * (G?.Flaws.Contains("Glass jaw") == true ? 0.92f : G?.Gifts.Contains("Iron skin") == true ? 1.06f : 1f) * ((Legend != null ? 60 : 0) + BaseHp) + (LevelBonuses ? Math.Min(20f, (Level - 1) * 1.5f) : 0f);
+    public Genes? G => IsBoss || Legend != null ? null : Record.Genes;
+    public float DamageMul => (G?.Strength ?? 1f) * (G?.Gifts.Contains("Strong arm") == true ? 1.06f : 1f) * (IsBoss ? 1.2f : 1f) * (LevelBonuses ? 1f + Math.Min(0.1f, (Level - 1) * 0.01f) : 1f);
 
     public GearDef? HatGear => GearCatalog.Get(Record.Hat);
     public GearDef? ArmorGear => GearCatalog.Get(Record.Armor);
     public GearDef? CapeGear => GearCatalog.Get(Record.Cape);
+    /// <summary>The set bonus, if hat and armour match.</summary>
+    public string? GearSet => !IsBoss && HatGear?.Set is { } hs && ArmorGear?.Set == hs ? hs : null;
+    /// <summary>How battered the armour is this fight (0..1); it cracks and dulls as it soaks blows.</summary>
+    public float ArmorWear;
     public float ArmorValue => IsBoss ? 0.15f : (HatGear?.Armor ?? 0) + (ArmorGear?.Armor ?? 0);
 
-    public float Height => (Horse != null ? 94 : 80) * Size;
+    public float Height => (IsBoss && BossKind == BossKind.Tank ? 36 : Horse != null ? 94 : 80) * Size;
     /// <summary>The horse it is riding, if any (just its colour: the horse goes where the rider goes).</summary>
     public Rgba? Horse;
+    // v5 legends
+    public LegendDef? Legend;
+    public bool Ally;                 // a hero helping everyone against the villain
+    public bool Minion;               // a villain's crew
+    public float LegendTimer, LegendTimer2, LegendLeaveAt;
+    public int Heads;                 // hydra
+    public bool Burrowed;             // mega mole underground
+    public float FrogUntil;           // hexed into a frog
+    public bool Stone;                // the freeze is the gorgon's (drawn grey)
+    public float SpeedBoost = 1f;
+    // v5 smarts
+    public bool Healing, HealTried;   // falling back to catch a breath
+    public int HealRetreats;
+    public float HealTime, BaitUntil;
+    public bool SecondWindUsed;
+    public Fighter? Grabbed;          // kraken: who this tentacle is holding
+    public float SlamX;
+    public int BossSide = -1;         // boss wars: which side this boss is on
+    public bool Jeep;            // the mount is a jeep, not a horse
+    public float MechHp, MechMax, MechSize, MechGun;   // in a mech suit (MechHp > 0)
     public const float SaddleHeight = 14;
 
     public AttackSpec Spec(AttackKind kind)
@@ -147,10 +197,10 @@ public sealed class Fighter
         };
     }
 
-    public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size;
+    public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size * (G?.Reach ?? 1f) * (G?.Gifts.Contains("Long arms") == true ? 1.06f : 1f);
 
     public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f)
-        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? 1.45f : 1f) * (Sleepy ? 0.85f : 1f);
+        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? (Jeep ? 2.0f : 1.45f) : 1f) * (MechHp > 0 ? 0.85f : 1f) * SpeedBoost * (Sleepy ? 0.85f : 1f) * SlowMul * (G?.Speed ?? 1f) * (G?.Gifts.Contains("Quick feet") == true ? 1.06f : 1f) * (G?.Flaws.Contains("Heavy-footed") == true ? 0.94f : 1f);
     /// <summary>Set by the game when the laptop battery is nearly flat.</summary>
     public bool Sleepy;
 

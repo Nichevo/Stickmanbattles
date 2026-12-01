@@ -15,6 +15,9 @@ public sealed class Projectile
     public bool Dead;
     public bool Siege;           // aimed at a fort, not at anyone
     public bool Boulder;         // a catapult stone
+    public float Life;           // >0: fizzles out after this long (flamethrower)
+    public bool Bullet;          // a gun round: fast, flat, leaves a tracer
+    public bool Hex;             // Professor Hexwick's frog bolt
 }
 
 /// <summary>A lightning strike: a warning mark on the floor, then the bolt.</summary>
@@ -28,6 +31,7 @@ public sealed class Strike
     public required Fighter Owner;
     public bool Fired;
     public bool God;             // from the cursor: hits everyone under it
+    public bool Meteor;          // a falling rock from the meteor staff instead of a bolt
 }
 
 public enum SoundKind { Swing, Hit, HeavyHit, Block, Parry, Kick, Shoot, Throw, Explosion, Zap, Fire, KO, Cheer, Jump, Land, Boss, Bell, Pickup, LevelUp }

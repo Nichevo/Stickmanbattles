@@ -8,7 +8,7 @@ namespace StickmanBattles.Desktop;
 /// The settings and stats window. It runs on its own thread; everything it changes is posted to the game thread,
 /// and it reads a snapshot of the game twice a second.
 /// </summary>
-internal sealed class ControlPanel : Form
+internal sealed partial class ControlPanel : Form
 {
     // ------------------------------------------------------------------ opening from the game thread
 
@@ -94,7 +94,7 @@ internal sealed class ControlPanel : Form
         Text = "Stickman Battles";
         Font = new Font("Segoe UI", 9f);
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(720, 620);
+        ClientSize = new Size(760, 640);
         MinimumSize = new Size(560, 480);
         ShowInTaskbar = true;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -102,8 +102,11 @@ internal sealed class ControlPanel : Form
         var tabs = new TabControl { Dock = DockStyle.Fill };
         tabs.TabPages.Add(GameTab());
         tabs.TabPages.Add(DisplayTab());
+        tabs.TabPages.Add(EventsTab());
         tabs.TabPages.Add(SoundTab());
         tabs.TabPages.Add(FightersTab());
+        tabs.TabPages.Add(FamilyTab());
+        tabs.TabPages.Add(LegendsTab());
         tabs.TabPages.Add(BettingTab());
         tabs.TabPages.Add(KingsTab());
 
@@ -237,9 +240,7 @@ internal sealed class ControlPanel : Form
 
         p.Controls.Add(Heading("Events and extras"));
         p.Controls.Add(Choice("God hand", Enum.GetValues<HandTool>().Select(t => (Game.Describe(t), t)).ToArray(), s => s.Hand, (s, v) => s.Hand = v));
-        p.Controls.Add(Choice("Bosses", Rates, s => s.Bosses, (s, v) => s.Bosses = v));
-        p.Controls.Add(Choice("Tournaments", Rates, s => s.Tournaments, (s, v) => s.Tournaments = v));
-        p.Controls.Add(Choice("Giants and dragons", Rates, s => s.WorldEvents, (s, v) => s.WorldEvents = v));
+        p.Controls.Add(Note("Each event (bosses, legends, tanks, the kraken...) has its own rate on the Events tab, shown in times per hour."));
         p.Controls.Add(Check("Magic: healers heal their friends, necromancers raise skeletons", s => s.Magic, (s, v) => s.Magic = v));
         p.Controls.Add(Check("Taskbar events: now and then they raid the Start button, and they perk up when you plug in your charger", s => s.TaskbarEvents, (s, v) => s.TaskbarEvents = v));
         p.Controls.Add(Check("Daily challenge (worth 50 points; shown under the leaderboard)", s => s.DailyChallenges, (s, v) => s.DailyChallenges = v));
@@ -247,11 +248,14 @@ internal sealed class ControlPanel : Form
         p.Controls.Add(Check("Alien invasions: a flying saucer drops off greys, gloopers, squidlings, star brutes, bugs, raptors, a cyclotitan or a pack of mites", s => s.Aliens, (s, v) => s.Aliens = v));
         p.Controls.Add(Check("Horses: some fighters ride in, and lances joust", s => s.Mounts, (s, v) => s.Mounts = v));
         p.Controls.Add(Check("Dynasties: old fighters retire and their heirs (Rex II, Rex III...) inherit gear, grudges and know-how", s => s.Dynasties, (s, v) => s.Dynasties = v));
+        p.Controls.Add(Check("Enchanted weapons: frost blades, vine whips, storm hammers, sun spears, shadow daggers, meteor staffs", s => s.Enchanted, (s, v) => s.Enchanted = v));
+        p.Controls.Add(Check("Weapons from other eras: muskets, revolvers, rifles, SMGs, flamethrowers, bazookas, plus tanks, biplanes and jeeps", s => s.Eras, (s, v) => s.Eras = v));
+        p.Controls.Add(Check("Legends: heroes, villains and beasts from history and myth, and superheroes and supervillains", s => s.Legends, (s, v) => s.Legends = v));
         p.Controls.Add(Check("Sci-fi set: plasma blades, laser guns, robot fighters, a robot boss and helper drones", s => s.SciFi, (s, v) => s.SciFi = v));
         p.Controls.Add(Check("Slow-motion knockouts", s => s.SlowMotion, (s, v) => s.SlowMotion = v));
         p.Controls.Add(Check("Ragdoll knockouts", s => s.Ragdolls, (s, v) => s.Ragdolls = v));
         p.Controls.Add(Check("War dogs (fighters sometimes bring one)", s => s.Companions, (s, v) => s.Companions = v));
-        p.Controls.Add(Check("Birds, rabbits and cats wander through", s => s.Critters, (s, v) => s.Critters = v));
+        p.Controls.Add(Check("Birds and the odd cat wander through", s => s.Critters, (s, v) => s.Critters = v));
         p.Controls.Add(Check("Treasure chests float down now and then", s => s.LootChests, (s, v) => s.LootChests = v));
         p.Controls.Add(Heading("Fighting styles"));
         p.Controls.Add(Check("Each fighter has a fighting style (duelist, brawler, fencer, berserker, guardian, acrobat) with its own stance and swings", s => s.FightingStyles, (s, v) => s.FightingStyles = v));
@@ -293,9 +297,22 @@ internal sealed class ControlPanel : Form
             ("Follow the seasons", WeatherSetting.Seasons), ("Always clear", WeatherSetting.Clear), ("Rain", WeatherSetting.Rain),
             ("Thunderstorms", WeatherSetting.Storm), ("Snow", WeatherSetting.Snow), ("No weather or seasons at all", WeatherSetting.Off),
         }, s => s.Weather, (s, v) => s.Weather = v));
+        p.Controls.Add(Choice("Hemisphere", new[] { ("Guess from my time zone", Hemisphere.Auto), ("Northern", Hemisphere.North), ("Southern", Hemisphere.South) },
+            s => s.Hemisphere, (s, v) => s.Hemisphere = v));
         p.Controls.Add(Check("Night falls on your PC's clock (stars, and the fighters light lanterns)", s => s.DayNight, (s, v) => s.DayNight = v));
         p.Controls.Add(Check("Seasonal touches: snow settling, autumn leaves, spring flowers, summer fireflies", s => s.SeasonalTouches, (s, v) => s.SeasonalTouches = v));
         p.Controls.Add(Note("Rain puts fires out faster and snow slows everyone down a little."));
+        p.Controls.Add(Heading("Look"));
+        p.Controls.Add(Check("v5 look: shaded, lit fighters, metal sheen and soft shadows (untick for the classic flat look)", s => !s.ClassicLook, (s, v) => s.ClassicLook = !v));
+        p.Controls.Add(Choice("Backdrop", new[]
+        {
+            ("None, see-through", Backdrop.None), ("Changes with the action", Backdrop.Auto), ("Colosseum", Backdrop.Colosseum),
+            ("Castle walls", Backdrop.Castle), ("Trenches", Backdrop.Trench), ("Moon base", Backdrop.MoonBase),
+        }, s => s.Backdrop, (s, v) => s.Backdrop = v));
+        p.Controls.Add(Check("Screen shake on big hits, crashes and slams", s => s.ScreenShake, (s, v) => s.ScreenShake = v));
+        p.Controls.Add(Check("Skill stars over each fighter's name", s => s.ShowStars, (s, v) => s.ShowStars = v));
+        p.Controls.Add(Check("Instant replay of the best knockout, in slow motion in the corner", s => s.InstantReplay, (s, v) => s.InstantReplay = v));
+        p.Controls.Add(Check("Compatibility renderer (older and flatter, try it if the game looks wrong or won't draw)", s => s.CompatRenderer, (s, v) => s.CompatRenderer = v));
         p.Controls.Add(Heading("On screen"));
         p.Controls.Add(Check("Announcer box that calls the action", s => s.Commentator, (s, v) => s.Commentator = v));
         p.Controls.Add(Check("Names, health bars and the score line", s => s.ShowHud, (s, v) => s.ShowHud = v));
@@ -495,6 +512,8 @@ internal sealed class ControlPanel : Form
 
         // Pick up changes made elsewhere (tray menu, hotkeys) so the next change here doesn't undo them.
         if ((DateTime.UtcNow - _lastLocalChange).TotalSeconds > 1.5) _s = snap.Settings.Clone();
+
+        RefreshV5(snap);
 
         var choiceText = snap.Choices.Select(c => $"{c.Name}  pays {c.Odds:0.0}x").ToArray();
         if (!_choices.Items.Cast<string>().SequenceEqual(choiceText))
