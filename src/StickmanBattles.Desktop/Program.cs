@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -10,9 +11,9 @@ namespace StickmanBattles.Desktop;
 internal static class Program
 {
     private const uint TrayMessage = WM_APP + 1;
-    private const int HotkeyPause = 1, HotkeyQuit = 2, HotkeyHide = 3, HotkeyInteract = 4;
-    private const int CmdPause = 1, CmdHide = 2, CmdAddFighter = 3, CmdLearning = 4, CmdReset = 5, CmdOpenFolder = 6, CmdQuit = 7,
-        CmdInteract = 8, CmdDropWeapon = 9, CmdSizeBase = 100, CmdModeBase = 200;
+    private const int HotkeyPause = 1, HotkeyQuit = 2, HotkeyHide = 3, HotkeyInteract = 4, HotkeyMute = 5, HotkeyLeaderboard = 6, HotkeyPanel = 7;
+    private const int CmdPause = 1, CmdHide = 2, CmdAddFighter = 3, CmdPanel = 4, CmdMute = 5, CmdLeaderboard = 6, CmdQuit = 7,
+        CmdInteract = 8, CmdDropWeapon = 9, CmdBoss = 10, CmdTournament = 11, CmdSizeBase = 100, CmdModeBase = 200;
 
     private static readonly (string Label, float Scale)[] Sizes =
     {
@@ -28,15 +29,26 @@ internal static class Program
     private static GdiCanvas _canvas = null!;
     private static Settings _settings = null!;
     private static SaveData _save = null!;
+    private static SoundMixer? _sound;
     private static string _dataDir = "", _savePath = "", _settingsPath = "";
-    private static bool _running = true, _paused, _hidden, _saveRequested, _interactive;
+    private static bool _running = true, _paused, _hidden, _saveRequested, _interactive, _firstRun;
     private static float _dpiScale = 1f, _uiScale = 1f;
     private static IntPtr _trayIcon;
+    private static int _renames;
+
+    // Work posted from the settings window, run on the game thread.
+    private static readonly ConcurrentQueue<Action> _commands = new();
+    private static volatile PanelSnapshot? _snapshot;
 
     // dragging
     private static Fighter? _held;
     private static readonly Queue<(double t, Vec2 p)> _dragTrail = new();
     private static readonly Stopwatch _clock = Stopwatch.StartNew();
+
+    // mouse and keyboard reactions
+    private static Vec2 _lastMouse;
+    private static double _lastMouseTime;
+    private static readonly bool[] _keyDown = new bool[256];
 
     [STAThread]
     private static int Main()
@@ -49,6 +61,7 @@ internal static class Program
         _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "StickmanBattles");
         Directory.CreateDirectory(_dataDir);
         _settingsPath = Path.Combine(_dataDir, "settings.json");
+        _firstRun = !File.Exists(_settingsPath);
         _settings = Settings.LoadOrCreate(_settingsPath);
         _savePath = Path.Combine(_dataDir, "save.json");
         _save = SaveData.Load(_savePath);
@@ -66,6 +79,7 @@ internal static class Program
         finally
         {
             TrySave();
+            _settings.Save(_settingsPath);
         }
         return 0;
     }
@@ -75,23 +89,29 @@ internal static class Program
         try { _dpiScale = GetDpiForSystem() / 96f; } catch { }
         _uiScale = _dpiScale * Math.Clamp(_settings.Scale, 0.4f, 4f);
 
-        var (x, y, w, h) = StripRect();
+        var (x, y, w, h) = ArenaRect();
         _overlay = new LayeredOverlay(WndProc, x, y, w, h);
         _canvas = new GdiCanvas { Scale = _uiScale };
+        try { _sound = new SoundMixer(() => _settings.SoundOn ? Math.Clamp(_settings.Volume, 0, 1) : 0); } catch { _sound = null; }
+        ControlPanel.Renamed = () => _renames++;
         NewGame();
 
         RegisterHotKey(_overlay.Handle, HotkeyPause, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'P');
         RegisterHotKey(_overlay.Handle, HotkeyQuit, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'Q');
         RegisterHotKey(_overlay.Handle, HotkeyHide, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'H');
         RegisterHotKey(_overlay.Handle, HotkeyInteract, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'I');
+        RegisterHotKey(_overlay.Handle, HotkeyMute, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'M');
+        RegisterHotKey(_overlay.Handle, HotkeyLeaderboard, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
+        RegisterHotKey(_overlay.Handle, HotkeyPanel, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
         AddTrayIcon();
+        _snapshot = Snapshots.Build(_game, _settings, _save, _paused, !_settings.SoundOn, _renames);
+        if (_firstRun) OpenPanel();
 
         timeBeginPeriod(1);
         try
         {
-            double last = _clock.Elapsed.TotalSeconds, acc = 0, lastTopmost = 0, lastSave = last;
+            double last = _clock.Elapsed.TotalSeconds, acc = 0, lastTopmost = 0, lastSave = last, lastSnapshot = 0, lastTerrain = 0, lastDraw = 0;
             const double step = 1.0 / 60.0;
-            float speed = Math.Clamp(_settings.GameSpeed, 0.1f, 5f);
 
             while (_running)
             {
@@ -102,6 +122,10 @@ internal static class Program
                     DispatchMessage(ref msg);
                 }
                 if (!_running) break;
+                while (_commands.TryDequeue(out var cmd))
+                {
+                    try { cmd(); } catch { /* a bad click in the settings window shouldn't end the fight */ }
+                }
 
                 double now = _clock.Elapsed.TotalSeconds;
                 double frame = Math.Min(0.1, now - last);
@@ -109,27 +133,28 @@ internal static class Program
 
                 if (!_paused)
                 {
+                    float speed = Math.Clamp(_settings.GameSpeed, 0.1f, 5f);
                     acc += frame * speed;
-                    while (acc >= step) { _game.Update((float)step); acc -= step; }
+                    int steps = 0;
+                    while (acc >= step && steps++ < 8) { _game.Update((float)step); acc -= step; }
+                    if (acc > step) acc = 0;
                 }
+                if (!_hidden && !_interactive) ReactToInput(now);
 
-                _overlay.BeginFrame();
-                if (!_hidden)
+                double drawEvery = 1.0 / Math.Clamp(_settings.Fps, 10, 60);
+                if (now - lastDraw >= drawEvery - 0.002)
                 {
-                    _canvas.G = _overlay.Graphics;
-                    if (_interactive)
-                    {
-                        // Almost invisible backing so the strip catches the mouse while interact mode is on.
-                        _canvas.FillRect(0, 0, _game.Width, _game.Height, new Rgba(0, 0, 0, 2));
-                        _canvas.Text("Interact mode: drag a fighter to throw it · right-click to cheer one on · click empty space to drop a weapon · Ctrl+Alt+I to stop",
-                            new Vec2(_game.Width / 2, 6), 8.5f, new Rgba(200, 120, 0), true);
-                    }
-                    Painter.Draw(_game, _canvas, _settings.ShowHud);
-                    if (_paused) _canvas.Text("paused  (Ctrl+Alt+P)", new Vec2(_game.Width / 2, _interactive ? 20 : 6), 9, new Rgba(60, 60, 70), true);
+                    lastDraw = now;
+                    Render();
                 }
-                _overlay.Present();
 
                 if (now - lastTopmost > 2) { _overlay.KeepOnTop(); lastTopmost = now; }
+                if (now - lastTerrain > 0.5) { UpdateWindowTerrain(); lastTerrain = now; }
+                if (now - lastSnapshot > 0.5)
+                {
+                    try { _snapshot = Snapshots.Build(_game, _settings, _save, _paused, !_settings.SoundOn, _renames); } catch { }
+                    lastSnapshot = now;
+                }
                 if (_saveRequested && now - lastSave > 10) { TrySave(); _saveRequested = false; lastSave = now; }
 
                 double spare = step - (_clock.Elapsed.TotalSeconds - now);
@@ -139,28 +164,57 @@ internal static class Program
         finally
         {
             timeEndPeriod(1);
+            ControlPanel.Shutdown();
             RemoveTrayIcon();
+            _sound?.Dispose();
             _canvas.Dispose();
             _overlay.Dispose();
         }
     }
 
-    private static void NewGame()
+    private static void Render()
     {
-        bool learning = _game?.Learning ?? _settings.Learning;
-        _game = new Game(_overlay.Width / _uiScale, _overlay.Height / _uiScale, _settings.Mode, _settings.Fighters, _save, Environment.TickCount);
-        _game.Learning = learning;
-        _game.KnockOut += () => _saveRequested = true;
-        _held = null;
+        _overlay.BeginFrame();
+        if (!_hidden)
+        {
+            _canvas.G = _overlay.Graphics;
+            if (_interactive)
+            {
+                // Almost invisible backing so the arena catches the mouse while interact mode is on.
+                _canvas.FillRect(0, 0, _game.Width, _game.Height, new Rgba(0, 0, 0, 2));
+                _canvas.Text("Interact mode: drag a fighter to throw it · right-click to cheer one on · click empty space to drop a weapon · Ctrl+Alt+I to stop",
+                    new Vec2(_game.Width / 2, 6), 8.5f, new Rgba(200, 120, 0), true);
+            }
+            Painter.Draw(_game, _canvas, _settings.ShowHud);
+            if (_paused) _canvas.Text("paused  (Ctrl+Alt+P)", new Vec2(_game.Width / 2, _interactive ? 20 : 6), 9, new Rgba(60, 60, 70), true);
+        }
+        _overlay.Present();
     }
 
-    /// <summary>The battle strip: full width of the primary screen, sitting on top of the taskbar. Taller for bigger fighters.</summary>
-    private static (int x, int y, int w, int h) StripRect()
+    private static void NewGame()
+    {
+        _game = new Game(_overlay.Width / _uiScale, _overlay.Height / _uiScale, _settings, _save, Environment.TickCount);
+        _game.KnockOut += () => _saveRequested = true;
+        _game.Sound += (kind, vol, pan) => _sound?.Play(kind, vol, pan);
+        _held = null;
+        UpdateWindowTerrain();
+    }
+
+    /// <summary>
+    /// Where the fighters live. The strip sits on top of the taskbar across the primary screen;
+    /// the half and whole-screen arenas cover more of the work area (and let fighters climb on windows).
+    /// </summary>
+    private static (int x, int y, int w, int h) ArenaRect()
     {
         var wa = new RECT();
         SystemParametersInfo(SPI_GETWORKAREA, 0, ref wa, 0);
-        int h = (int)(Math.Clamp(_settings.StripHeight, 120, 1000) * _uiScale);
-        h = Math.Min(h, (int)((wa.Bottom - wa.Top) * 0.8));
+        int workH = wa.Bottom - wa.Top;
+        int h = _settings.Arena switch
+        {
+            ArenaSize.FullScreen => workH,
+            ArenaSize.Half => workH / 2,
+            _ => Math.Min((int)(Math.Clamp(_settings.StripHeight, 120, 1000) * _uiScale), (int)(workH * 0.8)),
+        };
         return (wa.Left, wa.Bottom - h, wa.Right - wa.Left, h);
     }
 
@@ -168,11 +222,63 @@ internal static class Program
     {
         try { _dpiScale = GetDpiForSystem() / 96f; } catch { }
         _uiScale = _dpiScale * Math.Clamp(_settings.Scale, 0.4f, 4f);
-        var (x, y, w, h) = StripRect();
+        var (x, y, w, h) = ArenaRect();
         _overlay.Resize(x, y, w, h);
         _canvas.Scale = _uiScale;
         _canvas.ClearCache();
         _game.Resize(w / _uiScale, h / _uiScale);
+        UpdateWindowTerrain();
+    }
+
+    /// <summary>Settings changed in the settings window (game thread).</summary>
+    private static void ApplySettings(Settings ns)
+    {
+        var old = _settings;
+        _settings = ns;
+        ns.Save(_settingsPath);
+        bool layout = old.Arena != ns.Arena || old.StripHeight != ns.StripHeight || Math.Abs(old.Scale - ns.Scale) > 0.001f;
+        bool fresh = old.Mode != ns.Mode || (ns.Mode == GameMode.FreeForAll && old.Fighters != ns.Fighters);
+        if (fresh) { TrySave(); NewGame(); }
+        else _game.ApplySettings(ns);
+        if (layout) ApplyLayout();
+    }
+
+    private static void UpdateWindowTerrain()
+    {
+        if (_game == null) return;
+        if (_settings.Terrain is not (TerrainMode.Windows or TerrainMode.Both)) { _game.SetWindowPlatforms(Array.Empty<Platform>()); return; }
+        try
+        {
+            var windows = WindowTerrain.VisibleWindows(new[] { _overlay.Handle });
+            _game.SetWindowPlatforms(WindowTerrain.Ledges(windows, _overlay.X, _overlay.Y, _overlay.Width, _overlay.Height, _uiScale, _game.Ground));
+        }
+        catch { }
+    }
+
+    private static void ReactToInput(double now)
+    {
+        if (_settings.ReactToMouse && GetCursorPos(out var pt))
+        {
+            var p = new Vec2((pt.X - _overlay.X) / _uiScale, (pt.Y - _overlay.Y) / _uiScale);
+            double dt = Math.Max(0.001, now - _lastMouseTime);
+            float speed = (p - _lastMouse).Length / (float)dt;
+            if (p.X >= 0 && p.Y >= 0 && p.X <= _game.Width && p.Y <= _game.Height && now - _lastMouseTime < 0.2) _game.MouseMoved(p, speed);
+            _lastMouse = p;
+            _lastMouseTime = now;
+        }
+        if (_settings.ReactToTyping)
+        {
+            // Count key presses only (letters, digits, space, punctuation). Which keys is never kept.
+            int presses = 0;
+            for (int vk = 0x20; vk <= 0xDE; vk++)
+            {
+                if (vk is > 0x20 and < 0x30 || vk is > 0x5A and < 0xBA) continue;
+                bool down = (GetAsyncKeyState(vk) & 0x8000) != 0;
+                if (down && !_keyDown[vk]) presses++;
+                _keyDown[vk] = down;
+            }
+            if (presses > 0) _game.Typing(presses);
+        }
     }
 
     private static void SetInteractive(bool on)
@@ -182,6 +288,43 @@ internal static class Program
         ex = on ? ex & ~WS_EX_TRANSPARENT : ex | WS_EX_TRANSPARENT;
         SetWindowLongPtr(_overlay.Handle, GWL_EXSTYLE, new IntPtr(ex));
         if (!on && _held != null) { _game.Throw(_held, new Vec2(0, 0)); _held = null; ReleaseCapture(); }
+    }
+
+    private static void ToggleMute()
+    {
+        _settings.SoundOn = !_settings.SoundOn;
+        _settings.Save(_settingsPath);
+        _game.AddText(_settings.SoundOn ? "sound on" : "sound off", new Vec2(_game.Width / 2, 20), 10, new Rgba(90, 90, 100), 1.2f);
+    }
+
+    private static void ToggleLeaderboard()
+    {
+        _settings.ShowLeaderboard = !_settings.ShowLeaderboard;
+        _settings.Save(_settingsPath);
+    }
+
+    private static void OpenPanel() => ControlPanel.Open(new PanelHost
+    {
+        Post = a => _commands.Enqueue(() => a(_game)),
+        Snapshot = () => _snapshot,
+        ApplySettings = s => _commands.Enqueue(() => ApplySettings(s)),
+        TogglePause = () => _commands.Enqueue(() => _paused = !_paused),
+        Quit = () => _commands.Enqueue(() => _running = false),
+        OpenFolder = () => { try { Process.Start(new ProcessStartInfo { FileName = _dataDir, UseShellExecute = true }); } catch { } },
+        ResetAll = () => _commands.Enqueue(ResetAll),
+        TestSound = () => _commands.Enqueue(() => _sound?.Play(SoundKind.Bell, 1, 0)),
+    });
+
+    private static void ResetAll()
+    {
+        _save.Fighters.Clear();
+        _save.Reigns.Clear();
+        _save.Bets.Clear();
+        _save.Rounds = _save.TournamentsHeld = _save.BossesSlain = 0;
+        _save.Points = _save.BestPoints = 100;
+        TrySave();
+        NewGame();
+        _renames++;
     }
 
     private static Vec2 MouseWorld(IntPtr lParam)
@@ -227,9 +370,10 @@ internal static class Program
                     double dt = Math.Max(0.016, now - t0);
                     vel = (p - p0) * (float)(1 / dt);
                 }
-                _game.Throw(_held, vel);
+                var thrown = _held;
                 _held = null;
                 ReleaseCapture();
+                _game.Throw(thrown, vel);
                 break;
 
             case WM_RBUTTONUP:
@@ -250,6 +394,9 @@ internal static class Program
                     case HotkeyQuit: _running = false; break;
                     case HotkeyHide: _hidden = !_hidden; break;
                     case HotkeyInteract: SetInteractive(!_interactive); break;
+                    case HotkeyMute: ToggleMute(); break;
+                    case HotkeyLeaderboard: ToggleLeaderboard(); break;
+                    case HotkeyPanel: OpenPanel(); break;
                 }
                 return IntPtr.Zero;
 
@@ -261,12 +408,13 @@ internal static class Program
                 break;
 
             case WM_CAPTURECHANGED:
-                if (_held != null) { _game.Throw(_held, new Vec2(0, 0)); _held = null; }
+                if (_held != null) { var h = _held; _held = null; _game.Throw(h, new Vec2(0, 0)); }
                 return IntPtr.Zero;
 
             case TrayMessage:
                 uint ev = (uint)(lParam.ToInt64() & 0xFFFF);
-                if (ev is WM_RBUTTONUP or WM_LBUTTONUP) ShowTrayMenu();
+                if (ev == WM_LBUTTONUP) OpenPanel();
+                else if (ev == WM_RBUTTONUP) ShowTrayMenu();
                 return IntPtr.Zero;
 
             case WM_DISPLAYCHANGE:
@@ -298,7 +446,7 @@ internal static class Program
         uID = 1,
         uCallbackMessage = TrayMessage,
         hIcon = _trayIcon,
-        szTip = "Stickman Battles (right-click for options)",
+        szTip = "Stickman Battles (click for settings, right-click for options)",
         szInfo = "",
         szInfoTitle = "",
     };
@@ -341,18 +489,21 @@ internal static class Program
         for (int i = 0; i < Modes.Length; i++)
             AppendMenu(modeMenu, MF_STRING | (_settings.Mode == Modes[i].Mode ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdModeBase + i), Modes[i].Label);
 
+        AppendMenu(menu, MF_STRING, (UIntPtr)CmdPanel, "Settings, fighters, betting and kings...\tCtrl+Alt+S");
+        AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_STRING | (_interactive ? MF_CHECKED : 0), (UIntPtr)CmdInteract, "Interact (grab, throw, cheer)\tCtrl+Alt+I");
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdDropWeapon, "Drop a weapon crate");
+        AppendMenu(menu, MF_STRING | (_game.Boss != null || _game.Tournament != null ? MF_GRAYED : 0), (UIntPtr)CmdBoss, "Summon a boss");
+        AppendMenu(menu, MF_STRING | (_game.Tournament != null ? MF_GRAYED : 0), (UIntPtr)CmdTournament, "Start a tournament");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)sizeMenu.ToInt64(), "Size");
         AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)modeMenu.ToInt64(), "Mode");
         AppendMenu(menu, MF_STRING | (_game.Mode != GameMode.FreeForAll || _game.Fighters.Count >= Game.Roster.Length ? MF_GRAYED : 0), (UIntPtr)CmdAddFighter, "Add a fighter (free for all)");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
+        AppendMenu(menu, MF_STRING | (!_settings.SoundOn ? MF_CHECKED : 0), (UIntPtr)CmdMute, "Mute\tCtrl+Alt+M");
+        AppendMenu(menu, MF_STRING | (_settings.ShowLeaderboard ? MF_CHECKED : 0), (UIntPtr)CmdLeaderboard, "Leaderboard\tCtrl+Alt+L");
         AppendMenu(menu, MF_STRING | (_paused ? MF_CHECKED : 0), (UIntPtr)CmdPause, "Pause\tCtrl+Alt+P");
         AppendMenu(menu, MF_STRING | (_hidden ? MF_CHECKED : 0), (UIntPtr)CmdHide, "Hide\tCtrl+Alt+H");
-        AppendMenu(menu, MF_STRING | (_game.Learning ? MF_CHECKED : 0), (UIntPtr)CmdLearning, "Fighters learn");
-        AppendMenu(menu, MF_STRING, (UIntPtr)CmdReset, "Forget everything (reset learning and scores)");
-        AppendMenu(menu, MF_STRING, (UIntPtr)CmdOpenFolder, "Open settings folder");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdQuit, "Quit\tCtrl+Alt+Q");
 
@@ -363,48 +514,31 @@ internal static class Program
 
         if (cmd >= CmdSizeBase && cmd < CmdSizeBase + Sizes.Length)
         {
-            _settings.Scale = Sizes[cmd - CmdSizeBase].Scale;
-            _settings.Save(_settingsPath);
-            ApplyLayout();
+            var s = _settings.Clone();
+            s.Scale = Sizes[cmd - CmdSizeBase].Scale;
+            ApplySettings(s);
             return;
         }
         if (cmd >= CmdModeBase && cmd < CmdModeBase + Modes.Length)
         {
-            _settings.Mode = Modes[cmd - CmdModeBase].Mode;
-            _settings.Save(_settingsPath);
-            TrySave();
-            NewGame();
+            var s = _settings.Clone();
+            s.Mode = Modes[cmd - CmdModeBase].Mode;
+            ApplySettings(s);
             return;
         }
 
         switch (cmd)
         {
+            case CmdPanel: OpenPanel(); break;
             case CmdInteract: SetInteractive(!_interactive); break;
             case CmdDropWeapon: _game.DropWeapon(_game.Width * (0.2f + 0.6f * Random.Shared.NextSingle())); break;
+            case CmdBoss: _game.SummonBoss(); break;
+            case CmdTournament: _game.StartTournament(); break;
             case CmdPause: _paused = !_paused; break;
             case CmdHide: _hidden = !_hidden; break;
+            case CmdMute: ToggleMute(); break;
+            case CmdLeaderboard: ToggleLeaderboard(); break;
             case CmdAddFighter: _game.AddFighter(); break;
-            case CmdLearning:
-                _game.Learning = !_game.Learning;
-                _settings.Learning = _game.Learning;
-                _settings.Save(_settingsPath);
-                break;
-            case CmdReset:
-                if (MessageBox(IntPtr.Zero, "Forget all learned tactics and scores?", "Stickman Battles", 0x4 | 0x20) == 6)
-                {
-                    foreach (var rec in _save.Fighters.Values)
-                    {
-                        rec.Brain.Q.Clear(); rec.Brain.N.Clear();
-                        rec.Wins = rec.Losses = rec.Parries = rec.Dodges = rec.BestStreak = 0;
-                    }
-                    foreach (var f in _game.Fighters) f.Streak = 0;
-                    _save.Rounds = 0;
-                    TrySave();
-                }
-                break;
-            case CmdOpenFolder:
-                try { Process.Start(new ProcessStartInfo { FileName = _dataDir, UseShellExecute = true }); } catch { }
-                break;
             case CmdQuit: _running = false; break;
         }
     }

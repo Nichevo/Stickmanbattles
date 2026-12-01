@@ -1,0 +1,473 @@
+namespace StickmanBattles.Core;
+
+public enum HitResult { Evaded, Parried, Blocked, Hit }
+
+public sealed partial class Game
+{
+    public const float ExplosionRadius = 75f;
+
+    // ------------------------------------------------------------------ melee
+
+    private void TryMeleeHit(Fighter f)
+    {
+        var spec = f.Spec(f.Attack);
+        foreach (var o in Fighters.ToArray())
+        {
+            if (!Enemies(f, o) || !o.Targetable) continue;
+            float dx = o.X - f.X;
+            if (Math.Abs(dx) > 10 && Math.Sign(dx) != f.Facing) continue;
+            float bodies = 8 * (o.Size - 1); // big targets are easier to reach
+            if (Math.Abs(dx) > spec.Reach + 8 + bodies || Math.Abs(o.Y - f.Y) > 30 * Math.Max(f.Size, o.Size)) continue;
+            f.HitLanded = true;
+            Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
+        }
+        MeleeHitAnimals(f, spec);
+    }
+
+    // ------------------------------------------------------------------ ranged
+
+    private Vec2 MuzzleOf(Fighter f) => new(f.X + f.Facing * 18 * f.Size, Ground - f.Y - 50 * f.Size);
+
+    private (float angle, Vec2 origin, Vec2 vel) AimFor(Fighter f, Fighter t, float speedMul = 1f)
+    {
+        var w = f.Weapon;
+        var origin = MuzzleOf(f);
+        if (w.Special == WeaponSpecial.Lightning)
+        {
+            // Staff points up at the sky.
+            return (-1.2f, origin, new Vec2(0, -1));
+        }
+        // Lead a moving target a little (better with experience).
+        float tvx = t.WalkVX + t.KX * 0.3f + (t.Airborne ? t.JumpVX : 0);
+        var target = new Vec2(t.X + tvx * 0.15f * f.Skill, Ground - t.Y - 45 * t.Size);
+        float speed = w.ProjectileSpeed * speedMul;
+        float dx = target.X - origin.X;
+        int dir = Math.Abs(dx) < 1 ? f.Facing : Math.Sign(dx);
+        float time = Math.Max(0.05f, Math.Abs(dx) / speed);
+        float vy = (target.Y - origin.Y - 0.5f * w.ProjectileGravity * time * time) / time;
+        var vel = new Vec2(dir * speed, vy);
+        return (MathF.Atan2(vel.Y, Math.Abs(vel.X)), origin, vel);
+    }
+
+    private void Fire(Fighter f)
+    {
+        var t = f.Target;
+        if (t == null || !f.Loaded) return;
+        var w = f.Weapon;
+        bool power = f.Attack == AttackKind.Heavy, snap = f.Attack == AttackKind.Quick;
+        f.Loaded = false;
+        f.ReloadLeft = w.ReloadTime;
+
+        if (w.Special == WeaponSpecial.Lightning)
+        {
+            // Call down a bolt where they're heading. The scorch mark gives a moment to get clear.
+            float tvx = t.WalkVX + t.KX * 0.3f;
+            float x = Math.Clamp(t.X + tvx * (0.5f + 0.3f * f.Skill) + _rng.Range(-14f, 14f), 10, Width - 10);
+            Strikes.Add(new Strike
+            {
+                X = x, FloorY = t.Airborne ? SupportAt(x, t.Y) : t.FloorY, Timer = power ? 0.6f : 0.48f, BoltTime = 0.28f,
+                Damage = w.Damage * (power ? 1.35f : 1f), Owner = f,
+            });
+            Emit(SoundKind.Zap, 0.3f, f.X);
+            return;
+        }
+
+        var (_, origin, vel) = AimFor(f, t, power ? 1.25f : 1f);
+        float spread = snap ? 70 : power ? 12 : 25;
+        if (w.Shape == WeaponShape.Bomb) spread *= 0.6f;
+        vel = new Vec2(vel.X, vel.Y + _rng.Range(-spread, spread));
+        float dmg = w.Damage * (power ? 1.5f : snap ? 0.7f : 1f);
+        // Hard to aim properly with someone in your face.
+        if (Math.Abs(t.X - f.X) < 60) dmg *= 0.7f;
+        Projectiles.Add(new Projectile
+        {
+            Owner = f, Pos = origin, Vel = vel, Gravity = w.ProjectileGravity,
+            Damage = dmg, Knockback = w.Knockback * (power ? 1.5f : 1f), Kind = w.Shape, Special = w.Special,
+        });
+        f.KX -= f.Facing * (power ? 70 : 40); // recoil
+        Emit(w.Thrown ? SoundKind.Throw : w.Magic ? SoundKind.Fire : SoundKind.Shoot, 0.45f, f.X);
+    }
+
+    private void UpdateProjectiles(float dt)
+    {
+        foreach (var p in Projectiles.ToArray())
+        {
+            if (p.Dead) continue;
+            if (p.Fuse >= 0)
+            {
+                // A bomb sitting on the ground, fizzing.
+                p.Fuse -= dt;
+                if (_rng.NextDouble() < dt * 30) Sparks(p.Pos + new Vec2(0, -7), new Rgba(255, 210, 80), 1, 0.4f);
+                if (p.Fuse <= 0) { Explode(p); p.Dead = true; }
+                continue;
+            }
+            var prev = p.Pos;
+            p.Vel = new Vec2(p.Vel.X, p.Vel.Y + p.Gravity * dt);
+            p.Pos += p.Vel * dt;
+            p.Spin += dt * Math.Sign(p.Vel.X) * p.Kind switch { WeaponShape.ThrowingAxe => 15f, WeaponShape.Bomb => 6f, _ => 0f };
+            if (p.Special == WeaponSpecial.Burn && _rng.NextDouble() < dt * 40) FlameAt(p.Pos, 1);
+
+            foreach (var o in Fighters.ToArray())
+            {
+                if (!Enemies(p.Owner, o) || !o.Targetable) continue;
+                float top = Ground - o.Y - o.Height, bottom = Ground - o.Y;
+                float halfW = (p.Kind == WeaponShape.Bomb ? 11 : 8) * o.Size;
+                if (Math.Abs(p.Pos.X - o.X) >= halfW || p.Pos.Y <= top || p.Pos.Y >= bottom) continue;
+                if (p.Special == WeaponSpecial.Explode) { Explode(p); p.Dead = true; break; }
+                int dir = Math.Sign(p.Vel.X);
+                var spec = new AttackSpec(0, 0, 0, p.Damage, p.Knockback, 0, 0, false, true, 0);
+                var r = Resolve(p.Owner, o, spec, isProjectile: true, dir);
+                if (r == HitResult.Hit && p.Special == WeaponSpecial.Burn) Ignite(o, p.Owner);
+                if (r != HitResult.Evaded) { p.Dead = true; break; }
+            }
+            if (p.Dead) continue;
+            if (ProjectileHitsAnimal(p)) { p.Dead = true; continue; }
+
+            float floor = FloorScreenY(p.Pos.X, prev.Y);
+            if (p.Pos.Y >= floor - 1)
+            {
+                if (p.Special == WeaponSpecial.Explode)
+                {
+                    p.Pos = new Vec2(p.Pos.X, floor - 5);
+                    p.Vel = default;
+                    p.Fuse = 0.55f;
+                    continue;
+                }
+                p.Dead = true;
+                if (p.Special == WeaponSpecial.Burn) { FlameAt(new Vec2(p.Pos.X, floor - 2), 8); continue; }
+                Stuck.Add(new StuckProjectile { Pos = new Vec2(p.Pos.X, floor - 1), Angle = MathF.Atan2(p.Vel.Y, p.Vel.X), Life = 5, Kind = p.Kind });
+            }
+            else if (p.Pos.X < -60 || p.Pos.X > Width + 60 || p.Pos.Y < -400) p.Dead = true;
+        }
+        Projectiles.RemoveAll(p => p.Dead);
+    }
+
+    private void Ignite(Fighter f, Fighter by)
+    {
+        if (!f.Alive) return;
+        if (!f.OnFire(Time)) Emit(SoundKind.Fire, 0.4f, f.X);
+        f.BurnUntil = Time + 2f;
+        f.LastHitBy = by;
+    }
+
+    private void Explode(Projectile p)
+    {
+        Explosion(p.Pos);
+        ScareAnimals(p.Pos.X, 200);
+        foreach (var o in Fighters.ToArray())
+        {
+            if (!Enemies(p.Owner, o) || !o.Targetable) continue;
+            var center = new Vec2(o.X, Ground - o.Y - 40 * o.Size);
+            float d = (center - p.Pos).Length - 12 * o.Size;
+            if (d > ExplosionRadius) continue;
+            float falloff = 1 - Math.Max(0, d) / ExplosionRadius * 0.6f;
+            int dir = o.X >= p.Pos.X ? 1 : -1;
+            var spec = new AttackSpec(0, 0, 0, p.Damage * falloff, p.Knockback * falloff, 0, 0.2f, false, false, 0);
+            var r = Resolve(p.Owner, o, spec, isProjectile: true, dir);
+            if (r == HitResult.Hit && o.Alive && !o.Airborne && o.State != FState.Leap)
+            {
+                // The blast throws them up a little.
+                o.Airborne = true;
+                o.VY = 240 * falloff;
+                o.JumpVX = 0;
+                o.FallStartY = o.Y;
+            }
+        }
+        ExplodeOnAnimals(p);
+    }
+
+    private void UpdateStrikes(float dt)
+    {
+        foreach (var s in Strikes)
+        {
+            if (!s.Fired)
+            {
+                s.Timer -= dt;
+                if (s.Timer > 0) continue;
+                s.Fired = true;
+                Emit(SoundKind.Zap, 0.9f, s.X);
+                Sparks(new Vec2(s.X, Ground - s.FloorY), new Rgba(180, 220, 255), 16, 1.3f);
+                ScareAnimals(s.X, 150);
+                foreach (var o in Fighters.ToArray())
+                {
+                    if (!Enemies(s.Owner, o) || !o.Targetable) continue;
+                    if (Math.Abs(o.X - s.X) > 24 * o.Size || o.Y < s.FloorY - 5) continue;
+                    var spec = new AttackSpec(0, 0, 0, s.Damage, 150, 0, 0.3f, false, false, 0.35f);
+                    int dir = o.X >= s.X ? 1 : -1;
+                    var r = Resolve(s.Owner, o, spec, isProjectile: true, dir);
+                    if (r == HitResult.Hit && o.Alive) o.SetState(FState.Stunned, 0.45f);
+                }
+                StrikeAnimals(s);
+            }
+            else s.BoltTime -= dt;
+        }
+        Strikes.RemoveAll(s => s.Fired && s.BoltTime <= 0);
+    }
+
+    // ------------------------------------------------------------------ resolving a blow
+
+    /// <summary>The heart of combat: dodge, parry, block or take the hit.</summary>
+    private HitResult Resolve(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir)
+    {
+        var hitPoint = new Vec2(def.X - dir * 6 * def.Size, Ground - def.Y - 50 * def.Size);
+        att.LastCombatTime = def.LastCombatTime = Time;
+        float dmg = spec.Damage, kb = spec.Knockback;
+
+        // A full roll slips past everything; a backstep only works by getting out of reach.
+        if (def.State == FState.Dodge && def.Rolling && def.StateTime > 0.03f && def.StateTime < 0.3f)
+        {
+            def.Record.Dodges++;
+            def.Reward(0.35); att.Reward(-0.15);
+            AddText("dodge", hitPoint + new Vec2(0, -20), 9, new Rgba(90, 90, 90));
+            return HitResult.Evaded;
+        }
+
+        def.LastHitBy = att;
+        bool facingAttacker = def.Facing == -dir;
+        bool blocked = false;
+        if (def.State == FState.Block && facingAttacker)
+        {
+            // You can't parry a sword with a crossbow, but a shield works with anything.
+            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0);
+            if (isProjectile && def.Shield == null) window *= 0.5f;
+            if (!isProjectile) window *= att.Weapon.ParryMul; // flails swing around a guard
+            if (spec.Parryable && def.StateTime <= window)
+            {
+                // Parry! The attacker is left open for a riposte.
+                if (!isProjectile)
+                {
+                    att.SetState(FState.Stunned, 0.8f);
+                    att.Combo = 0;
+                    att.KX = -dir * 160;
+                }
+                def.Record.Parries++;
+                GainXp(def, 2);
+                def.Reward(0.6); att.Reward(-0.5);
+                def.SetState(FState.Recover, 0.06f);
+                AddText(isProjectile ? "DEFLECT!" : "PARRY!", hitPoint + new Vec2(0, -24), 13, new Rgba(240, 190, 20));
+                Sparks(hitPoint, new Rgba(255, 220, 60), 14);
+                Emit(SoundKind.Parry, 0.7f, def.X);
+                return HitResult.Parried;
+            }
+
+            if (spec.BreaksGuard)
+            {
+                dmg *= 0.5f;
+                def.SetState(spec.Stun > 0 ? FState.Stunned : FState.Hurt, Math.Max(0.35f, spec.Stun));
+                AddText("guard break", hitPoint + new Vec2(0, -20), 9, new Rgba(200, 90, 20));
+                Emit(SoundKind.Kick, 0.6f, def.X);
+            }
+            else
+            {
+                blocked = true;
+                float red = isProjectile
+                    ? (def.Shield?.ProjectileBlock ?? def.Weapon.BlockReduction * 0.8f)
+                    : (def.Shield?.BlockReduction ?? def.Weapon.BlockReduction);
+                red = Math.Max(0, red - spec.GuardBreak);
+                // Soaking blows wears you out; with nothing left, the guard caves in.
+                def.Stamina -= dmg * (def.Shield != null ? 0.5f : 0.8f);
+                if (def.Stamina <= 0 && !isProjectile)
+                {
+                    def.Stamina = 0;
+                    red *= 0.4f;
+                    def.SetState(FState.Stunned, 0.5f);
+                    AddText("guard crumbles!", hitPoint + new Vec2(0, -32), 9, new Rgba(200, 90, 20));
+                }
+                dmg *= 1 - red;
+                kb *= 0.6f;
+                def.StateDur = Math.Max(def.StateDur, def.StateTime + 0.12f);
+                def.Reward(0.1);
+                AddText(spec.GuardBreak > 0.3f ? "crushed!" : "block", hitPoint + new Vec2(0, -20), 9, new Rgba(110, 110, 130));
+                Sparks(hitPoint, new Rgba(230, 230, 240), 6);
+                Emit(SoundKind.Block, 0.5f, def.X);
+            }
+        }
+        else
+        {
+            if (spec.Stun > 0) def.SetState(FState.Stunned, spec.Stun);
+            else def.SetState(FState.Hurt, dmg > 20 ? 0.4f : spec.BreaksGuard ? 0.3f : 0.25f);
+            def.PendingBlock = 0;
+            Sparks(hitPoint, def.Color, dmg > 20 ? 18 : 10);
+        }
+
+        dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
+        if (att.InspiredUntil > Time) dmg *= 1.3f;
+        if (SuddenDeathOn) dmg *= 1.6f;
+        if (!isProjectile && att.Plunging) { dmg *= 1.3f; AddText("plunge!", hitPoint + new Vec2(0, -40), 9, att.Color); att.Plunging = false; }
+        else if (!isProjectile && att.Y > def.Y + 15) dmg *= 1.15f; // high ground
+        if (def.IsBoss) kb *= 0.4f;
+        def.Hp -= dmg;
+        def.KX += dir * kb;
+        if (!blocked) Emit(dmg > 20 ? SoundKind.HeavyHit : SoundKind.Hit, Math.Min(1, 0.35f + dmg / 40), def.X);
+        // Landing a hit is worth a bit more than taking one costs, so they don't learn to turtle.
+        att.Reward(dmg / 20 + (spec.BreaksGuard ? 0.05 : 0));
+        def.Reward(-dmg / 30);
+        DamageText(dmg, hitPoint + new Vec2(0, -30));
+
+        if (def.Hp <= 0) KnockOutFighter(def, att);
+        return blocked ? HitResult.Blocked : HitResult.Hit;
+    }
+
+    // ------------------------------------------------------------------ knockouts
+
+    private void KnockOutFighter(Fighter loser, Fighter? winner)
+    {
+        if (!loser.Alive) return;
+        if (winner != null && (winner == loser || !Enemies(winner, loser))) winner = null;
+        int dir = winner != null ? (loser.X >= winner.X ? 1 : -1) : -loser.Facing;
+
+        // Fall over: a floppy ragdoll, thrown by the last blow.
+        loser.Ragdoll = Settings.Ragdolls
+            ? new Ragdoll(Painter.ComputeSkeleton(this, loser), new Vec2(loser.KX * 0.8f + dir * 120, -180 - Math.Abs(loser.KX) * 0.3f), _rng)
+            : null;
+        loser.Hp = 0;
+        loser.SetState(FState.Dead);
+        loser.DeathTime = 0;
+        loser.PendingBlock = 0;
+        loser.BurnUntil = 0;
+        loser.Streak = 0;
+        loser.WantPickup = null;
+        RecordWeaponResult(loser, won: false);
+        DropLoadout(loser);
+        loser.Reward(-0.8);
+        loser.FlushDecisions(Learning);
+        PetOwnerDown(loser);
+
+        Save.Rounds++;
+        Save.Points += 1; // a point just for watching
+        Save.BestPoints = Math.Max(Save.BestPoints, Save.Points);
+        AddText("K.O.!", new Vec2(loser.X, Ground - loser.FloorY - 110 * loser.Size), 18, new Rgba(200, 20, 20));
+        Emit(SoundKind.KO, 0.8f, loser.X);
+        if (Settings.SlowMotion) _slowMoLeft = loser.IsBoss || Tournament != null ? 1.4f : 0.9f;
+
+        if (!loser.IsBoss) loser.Record.Losses++;
+        GainXp(loser, 6);
+
+        if (winner != null)
+        {
+            if (!winner.IsBoss)
+            {
+                winner.Record.Wins++;
+                winner.Streak++;
+                winner.Record.BestStreak = Math.Max(winner.Record.BestStreak, winner.Streak);
+                RecordWeaponResult(winner, won: true);
+                GainXp(winner, 20 + Math.Clamp((loser.Level - winner.Level) * 5, 0, 20));
+            }
+            winner.Reward(0.8);
+            winner.FlushDecisions(Learning);
+            if (Mode == GameMode.Teams && Tournament == null && !winner.IsBoss && winner.Team is 0 or 1) TeamKOs[winner.Team]++;
+            if (winner.Alive)
+            {
+                winner.Hp = Math.Min(winner.MaxHp, winner.Hp + (winner.IsBoss ? 20 : 35));
+                if (winner.State is FState.Idle or FState.Recover or FState.Block) winner.SetState(FState.Victory, 1.3f);
+            }
+            if (!winner.IsBoss && !loser.IsBoss) RecordRivalry(winner, loser);
+            if (winner.Streak >= 3) AddText($"{winner.Shown} x{winner.Streak}!", new Vec2(winner.X, Ground - winner.Y - 130 * winner.Size), 12, winner.Color);
+        }
+
+        if (loser.IsBoss) BossDefeated(loser, winner);
+        else if (Tournament != null) TournamentKO(loser, winner);
+        else if (Mode == GameMode.Duel && winner != null && !winner.IsBoss) UpdateReign(winner, loser);
+
+        SettleBets(winner, loser);
+        SuddenDeathOn = false;
+        RoundStart = Time;
+        KnockOut?.Invoke();
+    }
+
+    private void RecordRivalry(Fighter winner, Fighter loser)
+    {
+        string? oldRival = loser.Record.Rival;
+        winner.Record.Kills[loser.Name] = winner.Record.Kills.GetValueOrDefault(loser.Name) + 1;
+        loser.Record.KilledBy[winner.Name] = loser.Record.KilledBy.GetValueOrDefault(winner.Name) + 1;
+        loser.LastKnockedOutBy = winner.Name;
+        if (winner.LastKnockedOutBy == loser.Name && winner.Record.Rival == loser.Name)
+        {
+            AddText("REVENGE!", new Vec2(winner.X, Ground - winner.Y - 115), 12, winner.Color, life: 1.4f);
+            GainXp(winner, 10);
+        }
+        if (oldRival != winner.Name && loser.Record.Rival == winner.Name)
+            AddText($"{loser.Shown} now has a rival: {winner.Shown}", new Vec2(Width / 2, Ground - 140), 10, loser.Color, life: 2.5f);
+    }
+
+    /// <summary>The reign that is still going (king of the hill), if any.</summary>
+    public Reign? CurrentReign => Save.Reigns.Count > 0 && Save.Reigns[^1].Ended == null ? Save.Reigns[^1] : null;
+
+    private void UpdateReign(Fighter winner, Fighter loser)
+    {
+        var reign = CurrentReign;
+        if (reign != null && reign.King == winner.Name)
+        {
+            reign.Survived++;
+            reign.KingName = winner.Shown;
+            if (reign.Survived is 5 or 10 or 20 or 50)
+                AddText($"{winner.Shown} has held the hill for {reign.Survived} fights!", new Vec2(Width / 2, Ground - 150), 12, winner.Color, life: 2.5f);
+            return;
+        }
+        if (reign != null)
+        {
+            reign.Ended = DateTime.Now;
+            reign.EndedBy = winner.Shown;
+            if (reign.Survived >= 3)
+                AddText($"{reign.KingName}'s reign ends after {reign.Survived}!", new Vec2(Width / 2, Ground - 150), 11, loser.Color, life: 2.5f);
+        }
+        Save.Reigns.Add(new Reign { King = winner.Name, KingName = winner.Shown, Weapon = winner.Loadout.Describe, Started = DateTime.Now, Survived = 1 });
+    }
+
+    private void GainXp(Fighter f, int amount)
+    {
+        if (f.IsBoss || amount <= 0) return;
+        int before = f.Level;
+        f.Record.Xp += amount;
+        if (f.Level <= before) return;
+        AddText($"{f.Shown} reached level {f.Level}!", new Vec2(f.X, Ground - f.Y - 140 * f.Size), 11, new Rgba(230, 170, 0), life: 2f);
+        Emit(SoundKind.LevelUp, 0.6f, f.X);
+        foreach (var id in GearCatalog.UnlockForLevel(f.Record))
+            AddText($"unlocked: {GearCatalog.Get(id)!.Name}", new Vec2(f.X, Ground - f.Y - 125 * f.Size), 9, f.Color, life: 2.2f);
+    }
+
+    private void OnDeathTimeout(Fighter f)
+    {
+        if (f.IsBoss) { Fighters.Remove(f); if (Boss == f) Boss = null; return; }
+        if (Tournament != null) { TournamentDeathTimeout(f); return; }
+        if (MaybeStartEvent()) return;
+        Respawn(f);
+    }
+
+    private void Respawn(Fighter f)
+    {
+        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout);
+        f.Hp = f.MaxHp;
+        f.Loaded = true;
+        f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;
+        f.Airborne = false;
+        f.Ragdoll = null;
+        f.BurnUntil = 0;
+        f.Open.Clear();
+        f.DodgeCooldown = 0; f.RollCooldown = 0; f.LeapCooldown = 0;
+        f.Rolling = false;
+        f.Stamina = Fighter.MaxStamina;
+        f.Feinting = false; f.Plunging = false; f.WantPickup = null;
+        f.Combo = 0;
+        f.PendingBlock = 0;
+        f.LastCombatTime = Time;
+        f.LastHitBy = null;
+
+        bool right;
+        if (Mode == GameMode.Teams && Tournament == null) right = f.Team == 1;
+        else
+        {
+            Fighter? nearest = null;
+            float best = float.MaxValue;
+            foreach (var o in Fighters)
+                if (Enemies(f, o) && o.Alive && Math.Abs(o.X - Width / 2) < best) { best = Math.Abs(o.X - Width / 2); nearest = o; }
+            right = nearest == null ? _rng.Next(2) == 0 : nearest.X < Width / 2;
+        }
+        f.X = right ? Width + 30 : -30;
+        f.Facing = right ? -1 : 1;
+        f.SetState(FState.Entering);
+        AddText($"{f.Shown} returns with {f.Loadout.Describe}!", new Vec2(right ? Width - 130 : 130, Ground - 120), 10, f.Color, life: 2.5f);
+        Emit(SoundKind.Bell, 0.25f, f.X);
+        MaybeBringPet(f);
+    }
+}

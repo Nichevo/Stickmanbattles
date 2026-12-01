@@ -9,7 +9,8 @@ public readonly record struct Situation(
     bool Ranged, bool Loaded, bool HasShield, float Aggression,
     bool Outrange,       // my reach is clearly longer than theirs
     bool CanBeatWindup,  // my quick jab would land before their attack does
-    bool TargetRanged);
+    bool TargetRanged,
+    bool Cornered = false);
 
 /// <summary>Learned action values, saved between sessions.</summary>
 public sealed class BrainData
@@ -123,16 +124,23 @@ public sealed class Brain
 
         if (s.Ranged)
         {
+            // Archers keep their distance: back off from anyone close, shoot from range.
             switch (band)
             {
-                case 0: Set(FAction.Kick, .5); Set(FAction.Retreat, .35); Set(FAction.Dodge, .3); Set(FAction.Quick, .3); Set(FAction.Attack, .15); Set(FAction.Heavy, -.3); Set(FAction.Block, .1); Set(FAction.Bash, .4); break;
-                case 1: Set(FAction.Retreat, .45); Set(FAction.Quick, .45); Set(FAction.Attack, .3); Set(FAction.Dodge, .2); Set(FAction.Kick, 0); Set(FAction.Heavy, -.2); break;
-                case 2: Set(FAction.Attack, .55); Set(FAction.Heavy, .3); Set(FAction.Quick, 0); Set(FAction.Retreat, s.Loaded ? .25 : .5); Set(FAction.Hold, .1); Set(FAction.Advance, -.2); break;
-                default: Set(FAction.Heavy, .5); Set(FAction.Attack, .45); Set(FAction.Advance, .25); Set(FAction.Hold, .15); Set(FAction.Quick, -.2); break;
+                case 0: Set(FAction.Retreat, .55); Set(FAction.Kick, .4); Set(FAction.Bash, .4); Set(FAction.Dodge, .1); Set(FAction.Quick, .25); Set(FAction.Attack, .05); Set(FAction.Heavy, -.4); Set(FAction.Block, .1); Set(FAction.Hold, -.3); break;
+                case 1: Set(FAction.Retreat, .6); Set(FAction.Quick, .35); Set(FAction.Attack, .2); Set(FAction.Dodge, .05); Set(FAction.Kick, -.1); Set(FAction.Heavy, -.3); Set(FAction.Hold, -.3); break;
+                case 2: Set(FAction.Attack, s.Loaded ? .55 : -.1); Set(FAction.Heavy, .3); Set(FAction.Quick, 0); Set(FAction.Retreat, s.Loaded ? .35 : .6); Set(FAction.Hold, 0); Set(FAction.Advance, -.4); break;
+                default: Set(FAction.Heavy, .5); Set(FAction.Attack, .45); Set(FAction.Advance, .1); Set(FAction.Hold, .2); Set(FAction.Quick, -.2); Set(FAction.Retreat, .05); break;
             }
-            if (threat == 1) { Set(FAction.Block, .4); Set(FAction.Dodge, .45); if (band == 0) { Set(FAction.Kick, .3); Set(FAction.Bash, .35); } }
-            if (threat == 3) { Set(FAction.Dodge, .5); Set(FAction.Block, .3 + (s.HasShield ? .25 : 0)); }
+            if (s.Cornered && band <= 1)
+            {
+                // Backed against the wall: fight your way out rather than run into it.
+                Set(FAction.Kick, .5); Set(FAction.Bash, .5); Set(FAction.Quick, .45); Set(FAction.Dodge, .25);
+            }
+            if (threat == 1) { Set(FAction.Block, .4); Set(FAction.Dodge, .3); Set(FAction.Retreat, s.Cornered ? -.3 : .45); if (band == 0) { Set(FAction.Kick, .3); Set(FAction.Bash, .35); } }
+            if (threat == 3) { Set(FAction.Dodge, .45); Set(FAction.Block, .3 + (s.HasShield ? .25 : 0)); }
             if (threat == 2 && s.Loaded) { Set(FAction.Heavy, .7); Set(FAction.Attack, .6); }
+            if (threat == 2 && !s.Loaded && band <= 1) { Set(FAction.Retreat, .6); }
             if (threat == 4 && band == 0) { Set(FAction.Kick, .55); Set(FAction.Bash, .6); }
         }
         else
@@ -151,7 +159,7 @@ public sealed class Brain
             if (band == 0 && s.Outrange) { Set(FAction.Retreat, .3); Set(FAction.Attack, .5); }
             if (threat == 1)
             {
-                Set(FAction.Block, .45 + (s.HasShield ? .1 : 0)); Set(FAction.Dodge, .4);
+                Set(FAction.Block, .45 + (s.HasShield ? .1 : 0)); Set(FAction.Dodge, .3);
                 Set(FAction.Attack, band == 0 ? .15 : -.2); Set(FAction.Heavy, -.4); Set(FAction.Retreat, .2); Set(FAction.Kick, .1);
                 Set(FAction.Quick, s.CanBeatWindup ? .55 : -.1); Set(FAction.Leap, -.3);
                 Set(FAction.Advance, -.3); Set(FAction.Hold, -.4); Set(FAction.Bash, -.2);
@@ -163,7 +171,7 @@ public sealed class Brain
             }
             if (threat == 3)
             {
-                Set(FAction.Dodge, .5); Set(FAction.Block, .35 + (s.HasShield ? .25 : 0)); Set(FAction.Advance, .15); Set(FAction.Hold, -.3);
+                Set(FAction.Dodge, .4); Set(FAction.Block, .35 + (s.HasShield ? .25 : 0)); Set(FAction.Advance, .15); Set(FAction.Hold, -.3);
                 Set(FAction.Leap, .3);
             }
             if (threat == 4 && band == 0)
@@ -172,6 +180,8 @@ public sealed class Brain
                 Set(FAction.Kick, .55); Set(FAction.Bash, .6); Set(FAction.Heavy, .4); Set(FAction.Attack, -.1); Set(FAction.Quick, -.1);
             }
         }
+
+        if (s.Cornered) p[(int)FAction.Dodge] -= 0.15; // rolling out of a corner is a last resort
 
         double ag = s.Aggression;
         p[(int)FAction.Advance] += ag * 0.15;

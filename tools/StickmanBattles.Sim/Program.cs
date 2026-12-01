@@ -14,7 +14,20 @@ switch (mode)
 {
     case "stats": Stats(args.Length > 1 ? int.Parse(args[1]) : 400); break;
     case "learn": Learn(args.Length > 1 ? int.Parse(args[1]) : 1500); break;
-    case "trace": { var g = new Game(1600,200,2,new SaveData(),42); g.Fighters[0].Loadout = new Loadout(Armory.Weapons[1], null); g.Fighters[1].Loadout = new Loadout(Armory.Weapons[7], null); for (int i=0;i<2400 && g.Save.Rounds==0;i++){ g.Update(Dt); if(i%10==0) Console.WriteLine(string.Join(" | ", g.Fighters.Select(f=>$"{f.Name} {f.Weapon.Name} hp{f.Hp:F0} x{f.X:F0} {f.State} {f.CurrentAction} {f.Attack} L{f.Loaded} tgt={(f.Target?.Name)}"))); } break; }
+    case "trace":
+    {
+        int wa = args.Length > 1 ? int.Parse(args[1]) : 1, wb = args.Length > 2 ? int.Parse(args[2]) : 8, seed = args.Length > 3 ? int.Parse(args[3]) : 42;
+        var g = new Game(1600, 200, 2, new SaveData(), seed);
+        g.Fighters[0].Loadout = new Loadout(Armory.Weapons[wa], null); g.Fighters[1].Loadout = new Loadout(Armory.Weapons[wb], null);
+        for (int i = 0; i < 3600 && g.Save.Rounds == 0; i++)
+        {
+            g.Update(Dt);
+            if (i % 15 == 0) Console.WriteLine($"{g.Time,5:F1} " + string.Join(" | ", g.Fighters.Select(f => $"{f.Weapon.Name,-5} hp{f.Hp,3:F0} st{f.Stamina,3:F0} x{f.X,5:F0} {f.State,-8} {f.CurrentAction,-7} {f.Attack,-6} L{(f.Loaded ? 1 : 0)}")));
+        }
+        break;
+    }
+    case "show": Show(args[1], args.Length > 2 ? args[2] : "FreeForAll", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 1); break;
+    case "soak": Soak(args.Length > 1 ? int.Parse(args[1]) : 30, args.Length > 2 ? args[2] : "Duel"); break;
     case "matrix": Matrix(args.Length > 1 ? int.Parse(args[1]) : 30); break;
     case "frames":
     {
@@ -189,4 +202,97 @@ static void Matrix(int duels)
         }
         Console.WriteLine($" {tot / ws.Count,5:F0} {len / n,5:F0}s");
     }
+}
+
+static void Soak(int minutes, string modeName)
+{
+    // Everything on: terrain, bosses, tournaments, pets, critters, plus random player pokes.
+    var settings = new Settings
+    {
+        Mode = Enum.Parse<GameMode>(modeName), Fighters = 5, Terrain = TerrainMode.Generated, Bosses = EventRate.Often, Tournaments = EventRate.Often,
+        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true,
+    };
+    var save = new SaveData();
+    var g = new Game(1600, 700, settings, save, 11);
+    var rng = new Random(3);
+    int bosses = 0, tournaments = 0, maxAnimals = 0, dogs = 0, crit = 0, airborne = 0, maxFighters = 0;
+    var texts = new Dictionary<string, int>();
+    float lastBoss = -1;
+    int frames = (int)(minutes * 60 / Dt);
+    for (int i = 0; i < frames; i++)
+    {
+        if (rng.NextDouble() < 0.002) g.DropWeapon(rng.Range(0f, g.Width));
+        if (rng.NextDouble() < 0.001 && g.Fighters.Count > 0) g.Cheer(g.Fighters[rng.Next(g.Fighters.Count)]);
+        if (rng.NextDouble() < 0.01) g.MouseMoved(new Vec2(rng.Range(0f, g.Width), rng.Range(0f, g.Height)), 800);
+        if (rng.NextDouble() < 0.02) g.Typing(5);
+        if (rng.NextDouble() < 0.0008 && g.BetsOpen) { var c = g.BetChoices(); if (c.Count > 0) g.PlaceBet(c[rng.Next(c.Count)].Id, 10); }
+        if (rng.NextDouble() < 0.0005 && g.Fighters.Count > 0) { var f = g.Fighters[rng.Next(g.Fighters.Count)]; g.Grab(f); g.Drag(f, new Vec2(f.X, g.Ground - 300)); g.Throw(f, new Vec2(600, -300)); }
+        int before = g.Texts.Count;
+        g.Update(Dt);
+        for (int t = before; t < g.Texts.Count; t++)
+        {
+            var key = g.Texts[t].Text.Split(' ', ':')[0];
+            if (key == "20" && Environment.GetEnvironmentVariable("DBG") == "1") Console.WriteLine("20 at " + g.Time + " " + string.Join(";", g.Fighters.Select(f => $"{f.Shown} {f.Weapon.Name} {f.State} y{f.Y:F0} air{f.Airborne}")) + new System.Diagnostics.StackTrace());
+            if (g.Texts[t].Text.Length < 14 || key is "BOSS" or "TOURNAMENT!") texts[key] = texts.GetValueOrDefault(key) + 1;
+        }
+        if (g.Boss != null && lastBoss < 0) { bosses++; lastBoss = 1; } else if (g.Boss == null) lastBoss = -1;
+        maxAnimals = Math.Max(maxAnimals, g.Animals.Count);
+        maxFighters = Math.Max(maxFighters, g.Fighters.Count);
+        dogs = Math.Max(dogs, g.Animals.Count(a => a.Kind == AnimalKind.Dog));
+        crit = Math.Max(crit, g.Animals.Count(a => a.Kind != AnimalKind.Dog));
+        airborne += g.Fighters.Count(f => f.Airborne);
+        foreach (var f in g.Fighters)
+            if (float.IsNaN(f.X) || float.IsNaN(f.Y) || f.Y < -1 || f.X < -200 || f.X > g.Width + 200) throw new Exception($"bad fighter {f.Name} {f.X} {f.Y} {f.State}");
+        if (i % (60 * 60 * 5) == 0) Console.WriteLine($"t={g.Time / 60:F0}min rounds {save.Rounds} fighters {g.Fighters.Count} platforms {g.Platforms.Count} tournament {(g.Tournament != null)} points {save.Points}");
+    }
+    Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
+    Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
+    foreach (var r in save.Fighters.Values) Console.WriteLine($"  {r.Shown,-6} Lv{r.Level} W{r.Wins} L{r.Losses} hat={r.Hat} armor={r.Armor} cape={r.Cape} rival={r.Rival} reads={r.Reads.Count} weapons={r.WeaponStats.Count}");
+    Console.WriteLine(string.Join(", ", texts.OrderByDescending(kv => kv.Value).Take(400).Select(kv => $"{kv.Key}:{kv.Value}")));
+    Console.WriteLine($"longest reign: {save.Reigns.OrderByDescending(r => r.Survived).FirstOrDefault()?.KingName} {save.Reigns.Max(r => (int?)r.Survived)}");
+    var path = Path.Combine(Path.GetTempPath(), "soak-save.json");
+    save.Save(path);
+    var back = SaveData.Load(path);
+    Console.WriteLine($"save round-trip: {back.Fighters.Count} fighters, {back.Reigns.Count} reigns, {new FileInfo(path).Length / 1024} KB");
+}
+
+static void Show(string dir, string modeName, int count, int seed)
+{
+    // Stills from a dressed-up game with terrain, gear, a dog, critters and the leaderboard.
+    Directory.CreateDirectory(dir);
+    var save = new SaveData();
+    var settings = new Settings
+    {
+        Mode = Enum.Parse<GameMode>(modeName), Fighters = 4, Terrain = TerrainMode.Generated, Bosses = EventRate.Off, Tournaments = EventRate.Off,
+        ShowLeaderboard = true, Companions = true, Critters = true,
+    };
+    var g = new Game(900, float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
+    string[] hats = { "viking", "wizard", "tophat", "crown", "pirate", "party", "helmet", "skull" };
+    string[] armor = { "plate", "leather", "chain", "gold", "", "plate", "chain", "leather" };
+    int i = 0;
+    foreach (var r in save.Fighters.Values)
+    {
+        r.Xp = 25 * i * i; r.Wins = 10 - i; r.Losses = i;
+        GearCatalog.Award(r, hats[i % hats.Length]);
+        if (armor[i % armor.Length] != "") GearCatalog.Award(r, armor[i % armor.Length]);
+        GearCatalog.Award(r, i % 2 == 0 ? "cape" : "royal");
+        i++;
+    }
+    var weapons = new[] { "Whip", "Flail", "Fire staff", "Lightning staff", "Bombs", "Throwing axes" };
+    for (int k = 0; k < g.Fighters.Count; k++)
+        g.Fighters[k].Loadout = new Loadout(Armory.Weapons.First(w => w.Name == weapons[(k + seed) % weapons.Length]), null);
+    g.GivePet(g.Fighters[0]);
+    if (Environment.GetEnvironmentVariable("BOSS") == "1") g.SummonBoss();
+    float step = float.Parse(Environment.GetEnvironmentVariable("STEP") ?? "2.5", CultureInfo.InvariantCulture);
+    float warm = float.Parse(Environment.GetEnvironmentVariable("WARM") ?? "0", CultureInfo.InvariantCulture);
+    for (float t = 0; t < warm; t += Dt) g.Update(Dt);
+    if (Environment.GetEnvironmentVariable("CRATE") == "1") g.DropWeapon(g.Width / 2);
+    for (int n = 0; n < count; n++)
+    {
+        for (float t = 0; t < step; t += Dt) g.Update(Dt);
+        var cv = new SvgCanvas(1.5f);
+        Painter.Draw(g, cv);
+        File.WriteAllText(Path.Combine(dir, $"{n:D4}.svg"), cv.Finish(g.Width, g.Height));
+    }
+    Console.WriteLine(string.Join(" | ", g.Fighters.Select(f => $"{f.Shown} {f.Loadout.Describe} {f.State} y{f.Y:F0}")) + $" animals {g.Animals.Count} platforms {g.Platforms.Count}");
 }

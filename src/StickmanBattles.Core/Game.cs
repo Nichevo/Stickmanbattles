@@ -3,16 +3,16 @@ namespace StickmanBattles.Core;
 public enum GameMode { Duel, Teams, FreeForAll }
 
 /// <summary>
-/// The whole simulation. World units: a stickman is about 80 tall. Y grows downward on screen;
-/// Ground is the y coordinate of the floor line.
+/// The whole simulation. World units: a stickman is about 80 tall. Screen y grows downward;
+/// Ground is the screen y of the arena floor, and a fighter's Y is its height above that floor.
 /// </summary>
-public sealed class Game
+public sealed partial class Game
 {
-    public static readonly (string Name, Rgba Color)[] Roster =
+    public static readonly (string Name, Rgba Color, string Nick)[] Roster =
     {
-        ("Red", new Rgba(215, 40, 40)), ("Blue", new Rgba(40, 95, 230)), ("Green", new Rgba(30, 150, 60)),
-        ("Orange", new Rgba(235, 130, 20)), ("Purple", new Rgba(140, 60, 200)), ("Teal", new Rgba(20, 150, 150)),
-        ("Pink", new Rgba(225, 70, 160)), ("Black", new Rgba(35, 35, 35)),
+        ("Red", new Rgba(215, 40, 40), "Rex"), ("Blue", new Rgba(40, 95, 230), "Bjorn"), ("Green", new Rgba(30, 150, 60), "Gus"),
+        ("Orange", new Rgba(235, 130, 20), "Ora"), ("Purple", new Rgba(140, 60, 200), "Vex"), ("Teal", new Rgba(20, 150, 150), "Tilly"),
+        ("Pink", new Rgba(225, 70, 160), "Pip"), ("Black", new Rgba(35, 35, 35), "Grim"),
     };
 
     public const float RespawnDelay = 2.6f;
@@ -24,89 +24,173 @@ public sealed class Game
     public float Time { get; private set; }
     public bool Learning { get; set; } = true;
     public SaveData Save { get; }
+    public Settings Settings { get; private set; }
     public GameMode Mode { get; }
     public int[] TeamKOs { get; } = new int[2];
 
+    /// <summary>1 normally; drops briefly for slow-motion finishers.</summary>
+    public float TimeScale { get; private set; } = 1f;
+    private float _slowMoLeft;
+
     public readonly List<Fighter> Fighters = new();
     public readonly List<Projectile> Projectiles = new();
+    public readonly List<Strike> Strikes = new();
     public readonly List<StuckProjectile> Stuck = new();
     public readonly List<Particle> Particles = new();
-    public readonly List<Pickup> Pickups = new();
     public readonly List<FloatingText> Texts = new();
+    public readonly List<Pickup> Pickups = new();
 
     /// <summary>Raised after every knockout (good moment to save).</summary>
     public event Action? KnockOut;
+    /// <summary>Sound cue: kind, volume 0..1, pan -1..1.</summary>
+    public event Action<SoundKind, float, float>? Sound;
 
     private readonly Random _rng;
+    private readonly List<Action> _pending = new();
 
-    public Game(float width, float height, GameMode mode, int ffaCount, SaveData save, int seed)
+    public Game(float width, float height, Settings settings, SaveData save, int seed)
     {
-        Width = width; Height = height; Save = save; Mode = mode;
+        Width = width; Height = height; Save = save; Settings = settings; Mode = settings.Mode;
+        Learning = settings.Learning;
         _rng = new Random(seed);
-        int[] picks = mode switch
+        RegenerateTerrain();
+        SpawnForMode();
+    }
+
+    /// <summary>Simple setup used by the test bench: flat ground, no events, no slow motion.</summary>
+    public Game(float width, float height, GameMode mode, int ffaCount, SaveData save, int seed)
+        : this(width, height, new Settings
+        {
+            Mode = mode, Fighters = ffaCount, Terrain = TerrainMode.None, SlowMotion = false, Ragdolls = true,
+            Bosses = EventRate.Off, Tournaments = EventRate.Off, SuddenDeath = false, LevelBonuses = false, FallDamage = true,
+        }, save, seed) { }
+
+    public Game(float width, float height, int fighterCount, SaveData save, int seed)
+        : this(width, height, fighterCount <= 2 ? GameMode.Duel : GameMode.FreeForAll, fighterCount, save, seed) { }
+
+    private void SpawnForMode()
+    {
+        Fighters.Clear();
+        int[] picks = Mode switch
         {
             GameMode.Teams => new[] { 0, 3, 1, 5 },          // Red + Orange vs Blue + Teal
-            GameMode.FreeForAll => Enumerable.Range(0, Math.Clamp(ffaCount, 3, Roster.Length)).ToArray(),
+            GameMode.FreeForAll => Enumerable.Range(0, Math.Clamp(Settings.Fighters, 3, Roster.Length)).ToArray(),
             _ => new[] { 0, 1 },
         };
         for (int i = 0; i < picks.Length; i++)
         {
-            var (name, color) = Roster[picks[i]];
-            var f = CreateFighter(name, color);
-            f.Team = mode switch { GameMode.Teams => i < 2 ? 0 : 1, GameMode.FreeForAll => i, _ => i };
-            f.X = mode == GameMode.Teams
+            var f = CreateFighter(picks[i]);
+            f.Team = Mode switch { GameMode.Teams => i < 2 ? 0 : 1, _ => i };
+            f.X = Mode == GameMode.Teams
                 ? (f.Team == 0 ? Width * (0.15f + 0.12f * i) : Width * (0.85f - 0.12f * (i - 2)))
                 : Width * (i + 1) / (picks.Length + 1);
             f.Facing = f.X < Width / 2 ? 1 : -1;
             Fighters.Add(f);
         }
+        RoundStart = Time;
     }
 
-    public Game(float width, float height, int fighterCount, SaveData save, int seed)
-        : this(width, height, fighterCount <= 2 ? GameMode.Duel : GameMode.FreeForAll, fighterCount, save, seed) { }
-
     /// <summary>Adds another fighter at runtime (it walks in from an edge). Free for all only.</summary>
-    public Fighter AddFighter()
+    public Fighter? AddFighter()
     {
-        var (name, color) = Roster[Fighters.Count % Roster.Length];
-        var f = CreateFighter(Fighters.Count >= Roster.Length ? $"{name} {Fighters.Count / Roster.Length + 1}" : name, color);
+        if (Mode != GameMode.FreeForAll || Tournament != null) return null;
+        var used = Fighters.Select(f => f.Name).ToHashSet();
+        int idx = Enumerable.Range(0, Roster.Length).FirstOrDefault(i => !used.Contains(Roster[i].Name), -1);
+        if (idx < 0) return null;
+        var f = CreateFighter(idx);
         f.Team = Fighters.Count == 0 ? 0 : Fighters.Max(o => o.Team) + 1;
         Fighters.Add(f);
         Respawn(f);
         return f;
     }
 
-    private Fighter CreateFighter(string name, Rgba color)
+    public FighterRecord RecordFor(int rosterIndex)
     {
+        var (name, _, nick) = Roster[rosterIndex];
         if (!Save.Fighters.TryGetValue(name, out var rec))
         {
-            rec = new FighterRecord { Name = name, Aggression = _rng.Range(-1f, 1f) };
+            rec = new FighterRecord { Name = name, DisplayName = nick, Aggression = _rng.Range(-1f, 1f) };
             Save.Fighters[name] = rec;
         }
+        if (string.IsNullOrWhiteSpace(rec.DisplayName)) rec.DisplayName = nick;
         // Brains from an older version with fewer moves can't be reused.
         if (rec.Brain.Q.Values.Any(q => q.Length != Brain.ActionCount)) rec.Brain = new BrainData();
+        return rec;
+    }
+
+    private Fighter CreateFighter(int rosterIndex)
+    {
+        var rec = RecordFor(rosterIndex);
+        GearCatalog.UnlockForLevel(rec);
         var brain = new Brain(rec.Brain, new Random(_rng.Next()));
-        return new Fighter(name, color, rec, brain, Armory.RandomLoadout(_rng, null));
+        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null))
+        {
+            LevelBonuses = Settings.LevelBonuses,
+        };
+        f.Hp = f.MaxHp;
+        return f;
     }
 
     public void Resize(float width, float height)
     {
         Width = width; Height = height;
         foreach (var f in Fighters) f.X = Math.Clamp(f.X, 12, Width - 12);
+        RegenerateTerrain();
     }
 
-    public bool Enemies(Fighter a, Fighter b) => a != b && a.Team != b.Team;
+    /// <summary>Change settings that don't need a new game.</summary>
+    public void ApplySettings(Settings s)
+    {
+        bool terrainChanged = s.Terrain != Settings.Terrain;
+        Settings = s;
+        Learning = s.Learning;
+        foreach (var f in Fighters) f.LevelBonuses = s.LevelBonuses;
+        if (terrainChanged) RegenerateTerrain();
+    }
+
+    /// <summary>Queue a change to run at the start of the next update (safe from any thread-free callback).</summary>
+    public void Post(Action a) => _pending.Add(a);
+
+    public bool Enemies(Fighter a, Fighter b)
+    {
+        if (a == b) return false;
+        if (a.IsBoss || b.IsBoss) return a.IsBoss != b.IsBoss;
+        if (Boss != null && Boss.Alive) return false; // everyone teams up against the boss
+        return a.Team != b.Team;
+    }
+
+    private void Emit(SoundKind kind, float volume = 1f, float x = -1)
+    {
+        float pan = x < 0 ? 0 : Math.Clamp((x / Math.Max(1, Width)) * 2 - 1, -1, 1);
+        Sound?.Invoke(kind, volume, pan);
+    }
 
     // ------------------------------------------------------------------ update
 
-    public void Update(float dt)
+    public void Update(float realDt)
     {
+        if (_pending.Count > 0)
+        {
+            var todo = _pending.ToArray();
+            _pending.Clear();
+            foreach (var a in todo) a();
+        }
+
+        if (_slowMoLeft > 0)
+        {
+            _slowMoLeft -= realDt;
+            TimeScale = _slowMoLeft > 0 ? 0.3f : 1f;
+        }
+        float dt = realDt * TimeScale;
         Time += dt;
-        foreach (var f in Fighters) UpdateFighter(f, dt);
+
+        foreach (var f in Fighters.ToArray()) UpdateFighter(f, dt);
         Separate();
         UpdatePickups(dt);
         UpdateProjectiles(dt);
+        UpdateStrikes(dt);
         UpdateEffects(dt);
+        UpdateEvents(dt);
     }
 
     private Fighter? FindTarget(Fighter f)
@@ -116,9 +200,10 @@ public sealed class Game
         foreach (var o in Fighters)
         {
             if (!Enemies(f, o) || !o.Targetable) continue;
-            float d = Math.Abs(o.X - f.X);
-            // Prefer a wounded enemy a little: finish them off.
-            d -= (Fighter.MaxHp - o.Hp) * 0.4f;
+            float d = Math.Abs(o.X - f.X) + Math.Abs(o.Y - f.Y) * 1.5f;
+            // Prefer a wounded enemy a little (finish them off), and hold a grudge against a rival.
+            d -= (o.MaxHp - o.Hp) * 0.4f + TeamTargetBonus(f, o);
+            if (f.Record.Rival == o.Name) d -= 60;
             if (d < bestD) { bestD = d; best = o; }
         }
         return best;
@@ -128,21 +213,31 @@ public sealed class Game
     {
         f.StateTime += dt;
         f.DodgeCooldown -= dt;
+        f.RollCooldown -= dt;
         f.LeapCooldown -= dt;
+        f.FlinchCooldown -= dt;
+        f.FlankCooldown -= dt;
+        UpdateStamina(f, dt);
         f.TickDecisions(dt, Learning);
+        if (f.InspiredUntil > 0 && f.InspiredUntil < Time) f.InspiredUntil = 0;
 
+        if (f.State == FState.Waiting) return;
         if (f.State == FState.Dead)
         {
             f.DeathTime += dt;
-            f.WalkVX = 0;
-            Integrate(f, dt, clamp: true);
-            if (f.DeathTime >= RespawnDelay) Respawn(f);
+            if (f.Ragdoll != null) f.Ragdoll.Step(dt, FloorScreenY, Width);
+            else { f.WalkVX = 0; Integrate(f, dt, clamp: true); }
+            if (f.DeathTime >= RespawnDelay) OnDeathTimeout(f);
             return;
         }
-
-        if (f.InspiredUntil > 0 && f.InspiredUntil < Time) f.InspiredUntil = 0;
         if (f.State == FState.Grabbed) { f.WalkVX = 0; return; } // the mouse moves it
-        if (f.State == FState.Thrown) { UpdateThrown(f, dt); return; }
+
+        if (f.OnFire(Time))
+        {
+            f.Hp -= 2.5f * dt;
+            if (_rng.NextDouble() < dt * 20) Flame(f);
+            if (f.Hp <= 0) { KnockOutFighter(f, f.LastHitBy); return; }
+        }
 
         var t = f.Target = FindTarget(f);
         if (t != null && f.State is FState.Idle or FState.Block or FState.Windup or FState.Hurt or FState.Victory)
@@ -150,12 +245,14 @@ public sealed class Game
 
         if (f.Weapon.Ranged && !f.Loaded && f.State is not (FState.Windup or FState.Strike))
         {
-            // Reloading is much slower on the move.
-            f.ReloadLeft -= Math.Abs(f.WalkVX) > 1 || f.State == FState.Dodge ? dt * 0.35f : dt;
+            // Reloading is slower on the move (but archers can still back off while they do it).
+            bool moving = Math.Abs(f.WalkVX) > 1 || f.State == FState.Dodge || f.Airborne;
+            f.ReloadLeft -= moving ? dt * 0.6f : dt;
             if (f.ReloadLeft <= 0) f.Loaded = true;
         }
 
         f.WalkVX = 0;
+        f.HopY = 0;
         switch (f.State)
         {
             case FState.Entering:
@@ -166,7 +263,8 @@ public sealed class Game
                 break;
 
             case FState.Idle:
-                if (t == null) { f.CurrentAction = FAction.Hold; f.PendingBlock = 0; break; }
+                if (f.Airborne) break; // no decisions mid-jump
+                if (t == null) { f.CurrentAction = FAction.Hold; f.PendingBlock = 0; WanderHome(f); break; }
                 if (f.PendingBlock > 0)
                 {
                     // Waiting to raise a timed block exactly when the blow lands.
@@ -175,28 +273,29 @@ public sealed class Game
                     break;
                 }
                 f.DecisionTimer -= dt;
+                if (f.DecisionTimer <= 0) ConsiderPickup(f, t);
+                if (f.WantPickup is { } want && !want.Taken)
+                {
+                    // Going for a weapon on the ground; only stop to deal with an incoming blow.
+                    var (_, danger, _) = Context(f, t);
+                    if (danger is 1 or 3 && f.DecisionTimer <= 0) { f.WantPickup = null; Decide(f, t); }
+                    else
+                    {
+                        f.WalkVX = Math.Sign(want.Pos.X - f.X) * f.WalkSpeed * 1.15f;
+                        if (f.WalkVX != 0) f.Facing = Math.Sign(f.WalkVX);
+                        if (Math.Abs(want.Pos.X - f.X) < 6) f.WantPickup = null;
+                        if (f.DecisionTimer <= 0) f.DecisionTimer = 0.2f;
+                        break;
+                    }
+                }
                 if (f.DecisionTimer <= 0) Decide(f, t);
                 if (f.State != FState.Idle || f.PendingBlock > 0) break;
-                float d = Math.Abs(t.X - f.X);
-                switch (f.CurrentAction)
-                {
-                    case FAction.Advance:
-                        float want = f.Weapon.Ranged ? 220 : f.Weapon.Reach * 0.85f;
-                        float oppReach = t.Weapon.Ranged ? 0 : t.Weapon.Reach;
-                        if (!f.Weapon.Ranged && f.Weapon.Reach > oppReach + 15)
-                            want = Math.Min(f.Weapon.Reach * 0.95f, oppReach + 15); // stay just outside their reach
-                        // Melee fighters sprint at an archer who is reloading.
-                        float sprint = t.Weapon.Ranged && !f.Weapon.Ranged ? (t.Loaded ? 1.2f : 1.5f) : 1f;
-                        if (d > want) f.WalkVX = f.Facing * f.WalkSpeed * sprint;
-                        else f.DecisionTimer = Math.Min(f.DecisionTimer, 0.05f);
-                        break;
-                    case FAction.Retreat:
-                        f.WalkVX = -f.Facing * f.WalkSpeed * 0.75f;
-                        break;
-                }
+                MoveForAction(f, t);
                 break;
 
             case FState.Windup:
+                UpdateFeint(f, t);
+                if (f.State != FState.Windup) break;
                 if (f.Weapon.Ranged && f.Attack is not (AttackKind.Kick or AttackKind.Bash) && t != null) f.AimAngle = AimFor(f, t).angle;
                 if (f.Attack == AttackKind.Heavy && _rng.NextDouble() < dt * 12) ChargeSpark(f);
                 if (f.StateTime >= f.StateDur)
@@ -210,8 +309,16 @@ public sealed class Game
             {
                 float k = MathUtil.Clamp01(f.StateTime / f.StateDur);
                 f.WalkVX = f.LeapVX;
-                f.Y = MathF.Sin(MathF.PI * k) * 38;
-                if (f.StateTime >= f.StateDur) { f.Y = 0; Dust(f); EnterStrike(f); }
+                f.Y = MathUtil.Lerp(f.LeapFromY, f.LeapToY, k) + MathF.Sin(MathF.PI * k) * 38;
+                if (f.StateTime >= f.StateDur)
+                {
+                    f.Y = f.LeapToY;
+                    f.FloorY = SupportAt(f.X + f.LeapVX * dt, f.Y);
+                    if (f.FloorY < f.Y - 2) { f.Airborne = true; f.VY = 0; f.FallStartY = f.Y; }
+                    else f.Y = f.FloorY;
+                    Dust(f);
+                    EnterStrike(f);
+                }
                 break;
             }
 
@@ -233,39 +340,247 @@ public sealed class Game
                 break;
 
             case FState.Dodge:
-                f.Y = MathF.Sin(MathF.PI * MathUtil.Clamp01(f.StateTime / f.StateDur)) * 10;
-                if (f.StateTime >= f.StateDur) { f.Y = 0; EnterIdle(f); }
+                f.HopY = MathF.Sin(MathF.PI * MathUtil.Clamp01(f.StateTime / f.StateDur)) * (f.Rolling ? 10 : 7);
+                if (f.StateTime >= f.StateDur) EnterIdle(f);
                 break;
 
             case FState.Victory:
-                f.Y = f.StateTime < 0.5f ? MathF.Sin(MathF.PI * f.StateTime / 0.5f) * 14 : 0;
-                if (f.StateTime >= f.StateDur) { f.Y = 0; EnterIdle(f); }
+                f.HopY = f.StateTime < 0.5f ? MathF.Sin(MathF.PI * f.StateTime / 0.5f) * 14 : 0;
+                if (f.StateTime >= f.StateDur) EnterIdle(f);
                 break;
+
+            case FState.Thrown:
+                break; // flying; landing handled in Integrate
 
             default: // Recover, Hurt, Stunned
                 if (f.StateTime >= f.StateDur) EnterIdle(f);
                 break;
         }
 
-        f.WalkPhase += Math.Abs(f.State == FState.Leap ? 0 : f.WalkVX) * dt * 0.11f;
+        f.WalkPhase += Math.Abs(f.State == FState.Leap || f.Airborne ? 0 : f.WalkVX) * dt * 0.11f / f.Size;
         Integrate(f, dt, clamp: f.State != FState.Entering);
     }
 
+    // ------------------------------------------------------------------ movement and terrain physics
+
     private void Integrate(Fighter f, float dt, bool clamp)
     {
-        f.X += (f.WalkVX + f.KX) * dt;
+        f.X += (f.WalkVX + f.KX + (f.Airborne ? f.JumpVX : 0)) * dt;
         f.KX *= MathF.Exp(-7f * dt);
-        if (!clamp) return;
-        if (f.X < 12) { f.X = 12; f.KX = Math.Max(0, f.KX); }
-        if (f.X > Width - 12) { f.X = Width - 12; f.KX = Math.Min(0, f.KX); }
+        if (clamp)
+        {
+            if (f.X < 12) { f.X = 12; f.KX = Math.Max(0, f.KX); f.JumpVX = Math.Max(0, f.JumpVX) * 0.5f; }
+            if (f.X > Width - 12) { f.X = Width - 12; f.KX = Math.Min(0, f.KX); f.JumpVX = Math.Min(0, f.JumpVX) * 0.5f; }
+        }
+        if (f.State == FState.Leap) return; // the leap sets Y itself
+
+        if (f.Airborne)
+        {
+            float before = f.Y;
+            f.VY -= Fighter.Gravity * dt;
+            f.Y += f.VY * dt;
+            float ceiling = Ground - f.Height - 8;
+            if (f.Y > ceiling) { f.Y = ceiling; f.VY = Math.Min(0, f.VY); }
+            float support = SupportAt(f.X, Math.Max(before, f.Y));
+            if (f.VY <= 0 && f.Y <= support)
+            {
+                float landingSpeed = -f.VY;
+                f.Y = f.FloorY = support;
+                f.Airborne = false;
+                f.JumpVX = 0;
+                f.VY = 0;
+                Land(f, landingSpeed);
+            }
+            return;
+        }
+
+        float floor = SupportAt(f.X, f.FloorY);
+        if (floor < f.FloorY - 1)
+        {
+            // Walked or got knocked off an edge.
+            f.Airborne = true;
+            f.VY = 0;
+            f.JumpVX = f.WalkVX * 0.6f;
+            f.FallStartY = f.FloorY;
+            f.Y = f.FloorY + f.HopY;
+            return;
+        }
+        f.FloorY = floor;
+        f.Y = f.FloorY + f.HopY;
+    }
+
+    private void Land(Fighter f, float landingSpeed)
+    {
+        float drop = f.FallStartY - f.Y;
+        if (f.State == FState.Thrown)
+        {
+            float impact = MathF.Sqrt(f.ThrowVX * f.ThrowVX + landingSpeed * landingSpeed);
+            float dmg = Math.Max(0, impact - 420) / 25;
+            f.KX = f.ThrowVX * 0.4f;
+            Dust(f); Dust(f);
+            Emit(SoundKind.Land, 0.8f, f.X);
+            if (dmg >= 1)
+            {
+                f.Hp -= dmg;
+                DamageText(dmg, new Vec2(f.X, Ground - f.Y - 80));
+                if (f.Hp <= 0) { KnockOutFighter(f, f.LastHitBy); return; }
+            }
+            f.SetState(FState.Stunned, dmg > 5 ? 0.9f : 0.4f);
+            return;
+        }
+        if (drop > 80) { Dust(f); Emit(SoundKind.Land, Math.Min(1, drop / 300), f.X); }
+        if (Settings.FallDamage && drop > 260)
+        {
+            float dmg = (drop - 260) / 12;
+            f.Hp -= dmg;
+            DamageText(dmg, new Vec2(f.X, Ground - f.Y - 80));
+            if (f.State is FState.Idle or FState.Recover) f.SetState(FState.Hurt, 0.3f);
+            if (f.Hp <= 0) KnockOutFighter(f, f.LastHitBy);
+        }
+    }
+
+    /// <summary>Height of the highest platform under x that is at or below height y.</summary>
+    public float SupportAt(float x, float y)
+    {
+        float best = 0;
+        foreach (var p in Platforms)
+            if (p.Height <= y + 3 && p.Height > best && p.Covers(x)) best = p.Height;
+        return best;
+    }
+
+    private float FloorScreenY(float x, float screenY) => Ground - SupportAt(x, Ground - screenY);
+
+    private int PlatformIndex(float x, float floorY)
+    {
+        int best = 0;
+        float bestDiff = float.MaxValue;
+        for (int i = 0; i < Platforms.Count; i++)
+        {
+            var p = Platforms[i];
+            if (!p.Covers(x, 2)) continue;
+            float diff = Math.Abs(p.Height - floorY);
+            if (diff < bestDiff) { bestDiff = diff; best = i; }
+        }
+        return best;
+    }
+
+    private void Jump(Fighter f, float landX, float landHeight)
+    {
+        float rise = Math.Max(30, landHeight - f.FloorY + 30);
+        f.VY = MathF.Sqrt(2 * Fighter.Gravity * rise);
+        float dh = landHeight - f.FloorY;
+        float disc = f.VY * f.VY - 2 * Fighter.Gravity * dh;
+        float tFlight = (f.VY + MathF.Sqrt(Math.Max(0, disc))) / Fighter.Gravity;
+        f.JumpVX = (landX - f.X) / Math.Max(0.2f, tFlight);
+        f.Airborne = true;
+        f.FallStartY = Math.Max(f.FloorY, landHeight);
+        if (Math.Abs(landX - f.X) > 2) f.Facing = landX > f.X ? 1 : -1;
+        Dust(f);
+        Emit(SoundKind.Jump, 0.4f, f.X);
+    }
+
+    /// <summary>Walks (or jumps) toward the platform the target is on. Returns true if it is handling movement.</summary>
+    private bool Navigate(Fighter f, Fighter t)
+    {
+        if (Platforms.Count <= 1) return false;
+        int cur = PlatformIndex(f.X, f.FloorY);
+        int dst = PlatformIndex(t.X, t.Airborne ? SupportAt(t.X, t.Y) : t.FloorY);
+        if (cur == dst) return false;
+        int next = Navigator.NextHop(Platforms, cur, dst);
+        var c = Platforms[cur];
+        if (next < 0)
+        {
+            // Can't get there: wait below them.
+            float wait = Math.Clamp(t.X, c.Left + 10, c.Right - 10);
+            if (Math.Abs(wait - f.X) > 10) f.WalkVX = Math.Sign(wait - f.X) * f.WalkSpeed;
+            return true;
+        }
+        var n = Platforms[next];
+        if (n.Height > c.Height + 5)
+        {
+            float landX = Math.Clamp(f.X, n.Left + 14, n.Right - 14);
+            if (n.Width < 30) landX = n.Center;
+            float takeoff = Math.Clamp(landX, Math.Max(c.Left + 4, 12), Math.Min(c.Right - 4, Width - 12));
+            if (Math.Abs(f.X - takeoff) > 8) f.WalkVX = Math.Sign(takeoff - f.X) * f.WalkSpeed * 1.1f;
+            else Jump(f, landX, n.Height);
+        }
+        else
+        {
+            // Drop down: walk off the edge closest to where we want to land.
+            float aim = Math.Clamp(t.X, n.Left, n.Right);
+            float edge = Math.Abs(aim - c.Left) < Math.Abs(aim - c.Right) ? c.Left - 6 : c.Right + 6;
+            if (c.Covers(aim)) edge = aim < c.Center ? c.Left - 6 : c.Right + 6;
+            f.WalkVX = Math.Sign(edge - f.X) * f.WalkSpeed;
+            if (f.WalkVX != 0) f.Facing = Math.Sign(f.WalkVX);
+        }
+        return true;
+    }
+
+    private void MoveForAction(Fighter f, Fighter t)
+    {
+        float d = Math.Abs(t.X - f.X);
+        bool sameLevel = Math.Abs(t.Y - f.Y) < 30 * f.Size;
+        switch (f.CurrentAction)
+        {
+            case FAction.Advance:
+                if (TryFlank(f, t)) break;
+                if (!sameLevel && !f.Weapon.Ranged && Navigate(f, t)) break;
+                float want = f.Weapon.Ranged ? 280 : f.Reach * 0.85f;
+                float oppReach = t.Reach;
+                if (!f.Weapon.Ranged && f.Reach > oppReach + 15)
+                    want = Math.Min(f.Reach * 0.95f, oppReach + 15); // stay just outside their reach
+                // Melee fighters sprint at an archer who is reloading.
+                float sprint = t.Weapon.Ranged && !f.Weapon.Ranged ? (t.Loaded ? 1.2f : 1.5f) : 1f;
+                if (d > want) f.WalkVX = f.Facing * f.WalkSpeed * sprint;
+                else f.DecisionTimer = Math.Min(f.DecisionTimer, 0.05f);
+                break;
+            case FAction.Hold:
+                if (f.Weapon.Ranged) TryTakeHighGround(f, t);
+                break;
+            case FAction.Retreat:
+                // Archers back off at full speed (and climb onto ledges to get away); melee fighters step back more carefully.
+                if (f.Weapon.Ranged && TryEscapeUp(f, t)) break;
+                f.WalkVX = -f.Facing * f.WalkSpeed * (f.Weapon.Ranged ? 0.8f : 0.75f);
+                break;
+        }
+    }
+
+    /// <summary>A ranged fighter jumps up onto a ledge behind or above it, to get away from someone close.</summary>
+    private bool TryEscapeUp(Fighter f, Fighter t)
+    {
+        if (Platforms.Count <= 1 || f.LeapCooldown > 0 || Math.Abs(t.X - f.X) > 200) return false;
+        var cur = Platforms[PlatformIndex(f.X, f.FloorY)];
+        int away = -f.Facing;
+        foreach (var p in Platforms)
+        {
+            if (p.Height <= cur.Height + 40 || !Navigator.CanHop(cur, p)) continue;
+            // The ledge must be reachable just behind us (or overhead), not past the enemy.
+            float landX = Math.Clamp(f.X + away * 30, p.Left + 14, p.Right - 14);
+            if (Math.Abs(landX - f.X) > 90 || Math.Sign(landX - t.X) != Math.Sign(f.X - t.X)) continue;
+            if (!cur.Covers(f.X)) continue;
+            f.LeapCooldown = 2.5f;
+            Jump(f, landX, p.Height);
+            f.Facing = t.X >= f.X ? 1 : -1; // keep looking at them
+            return true;
+        }
+        return false;
+    }
+
+    private void WanderHome(Fighter f)
+    {
+        // Nobody to fight: drift back toward the middle of the arena floor.
+        if (f.FloorY > 0 || Math.Abs(f.X - Width / 2) < Width * 0.3f) return;
+        f.WalkVX = Math.Sign(Width / 2 - f.X) * f.WalkSpeed * 0.5f;
     }
 
     private void EnterIdle(Fighter f)
     {
         f.SetState(FState.Idle);
-        f.Y = 0;
+        f.HopY = 0;
         f.Combo = 0;
         f.PendingBlock = 0;
+        f.Feinting = false;
+        f.Plunging = false;
         f.CurrentAction = FAction.Hold;
         f.DecisionTimer = _rng.Range(0f, 0.08f);
     }
@@ -277,9 +592,11 @@ public sealed class Game
         {
             var a = Fighters[i]; var b = Fighters[j];
             if (!a.Targetable || !b.Targetable || !Enemies(a, b)) continue; // teammates may overlap
-            if (a.State is FState.Dodge or FState.Leap || b.State is FState.Dodge or FState.Leap) continue; // rolls and leaps pass
+            if ((a.State == FState.Dodge && a.Rolling) || a.State == FState.Leap
+                || (b.State == FState.Dodge && b.Rolling) || b.State == FState.Leap) continue; // rolls and leaps pass
+            if (Math.Abs(a.Y - b.Y) > 30) continue;
             float dx = b.X - a.X;
-            float overlap = 18 - Math.Abs(dx);
+            float overlap = 16 * (a.Size + b.Size) / 2 + 2 - Math.Abs(dx);
             if (overlap <= 0) continue;
             float s = dx >= 0 ? 1 : -1;
             a.X -= s * overlap / 2;
@@ -292,12 +609,14 @@ public sealed class Game
     public (int band, int threat, bool cornered) Context(Fighter f, Fighter t)
     {
         float d = Math.Abs(t.X - f.X);
-        float myR = f.Weapon.Ranged ? 0 : f.Weapon.Reach;
-        float oppR = t.Weapon.Ranged ? 0 : t.Weapon.Reach;
+        float myR = f.Reach, oppR = t.Reach;
+        bool sameLevel = Math.Abs(t.Y - f.Y) < 30 * f.Size;
 
         int band;
         if (f.Weapon.Ranged)
-            band = d < 55 ? 0 : (oppR > 0 && d <= oppR + 25) ? 1 : d < 260 ? 2 : 3;
+            band = d < 70 ? 0 : (oppR > 0 && d <= oppR + 60) ? 1 : d < 300 ? 2 : 3;
+        else if (!sameLevel)
+            band = 3;
         else
             band = d <= myR * 0.95f ? 0 : (oppR > myR && d <= oppR + 10) ? 1 : d <= Math.Max(myR, oppR) + 90 ? 2 : 3;
 
@@ -306,8 +625,10 @@ public sealed class Game
         {
             if (!Enemies(p.Owner, f)) continue;
             float dx = f.X - p.Pos.X;
-            if (Math.Abs(dx) < 220 && Math.Sign(p.Vel.X) == Math.Sign(dx)) { threat = 3; break; }
+            if (Math.Abs(dx) < 220 && (Math.Sign(p.Vel.X) == Math.Sign(dx) || (p.Fuse >= 0 && Math.Abs(dx) < 80))) { threat = 3; break; }
         }
+        foreach (var s in Strikes)
+            if (!s.Fired && Enemies(s.Owner, f) && Math.Abs(s.X - f.X) < 40) { threat = 3; break; }
         if (threat == 0)
         {
             var spec = t.Spec(t.Attack);
@@ -315,8 +636,9 @@ public sealed class Game
             else if (t.State is FState.Windup or FState.Strike)
             {
                 bool shot = t.Weapon.Ranged && t.Attack is not (AttackKind.Kick or AttackKind.Bash);
-                if (shot) threat = 3;
-                else if (t.Attack == AttackKind.Leap || d <= spec.Reach + 25) threat = 1;
+                // A bow being drawn far away isn't worth reacting to yet: keep closing in, react to the arrow itself.
+                if (shot) { if (d < 200 || t.Weapon.Special == WeaponSpecial.Lightning) threat = 3; }
+                else if (sameLevel && (t.Attack == AttackKind.Leap || d <= spec.Reach + 25)) threat = 1;
             }
             else if (t.State is FState.Recover or FState.Stunned or FState.Hurt || (t.Weapon.Ranged && !t.Loaded))
                 threat = 2;
@@ -333,26 +655,34 @@ public sealed class Game
         var (band, threat, cornered) = Context(f, t);
         float d = Math.Abs(t.X - f.X);
         bool ranged = f.Weapon.Ranged;
-        float reach = f.Weapon.Reach;
+        bool sameLevel = Math.Abs(t.Y - f.Y) < 30 * f.Size;
+        float reach = f.Reach;
         var valid = new bool[Brain.ActionCount];
-        valid[(int)FAction.Advance] = ranged ? d > 230 : d > 22;
+        // Archers never walk toward a fighter that is already close.
+        valid[(int)FAction.Advance] = ranged ? d > 330 : d > 22 * f.Size || !sameLevel;
         valid[(int)FAction.Retreat] = !cornered;
         valid[(int)FAction.Hold] = true;
-        valid[(int)FAction.Attack] = ranged ? f.Loaded : d <= reach * 1.05f;
-        valid[(int)FAction.Quick] = ranged ? f.Loaded : d <= reach * 0.95f;
-        valid[(int)FAction.Heavy] = ranged ? f.Loaded : d <= reach * 1.08f;
-        valid[(int)FAction.Kick] = d <= Fighter.KickReach + 4;
-        valid[(int)FAction.Bash] = f.Shield != null && d <= 42;
+        valid[(int)FAction.Attack] = ranged ? f.Loaded : sameLevel && d <= reach * 1.05f;
+        valid[(int)FAction.Quick] = ranged ? f.Loaded && f.Weapon.Special != WeaponSpecial.Lightning : sameLevel && d <= reach * 0.95f;
+        valid[(int)FAction.Heavy] = ranged ? f.Loaded : sameLevel && d <= reach * 1.08f && f.Stamina >= StaminaCost(AttackKind.Heavy);
+        valid[(int)FAction.Kick] = sameLevel && d <= Fighter.KickReach * f.Size + 4;
+        valid[(int)FAction.Bash] = sameLevel && f.Shield != null && d <= 42 * f.Size;
         valid[(int)FAction.Block] = true;
-        valid[(int)FAction.Dodge] = f.DodgeCooldown <= 0;
-        valid[(int)FAction.Leap] = !ranged && f.LeapCooldown <= 0 && d > 70 && d < 200;
+        // Against a wall the only way out is a (rare) roll past them; otherwise a quick backstep.
+        // A backstep can't outrun an arrow, so against shots only a roll counts.
+        bool needRoll = cornered || threat == 3;
+        valid[(int)FAction.Dodge] = (needRoll ? f.RollCooldown <= 0 && f.Stamina >= 22 : f.DodgeCooldown <= 0) && f.Stamina >= 8;
+        // A plunge: jump down onto someone below for extra damage.
+        bool plunge = !ranged && !t.Airborne && t.Y < f.Y - 20 && d < 200 && d > 20;
+        valid[(int)FAction.Leap] = !ranged && f.LeapCooldown <= 0 && f.Stamina >= StaminaCost(AttackKind.Leap)
+            && ((sameLevel && d > 70 && d < 200) || plunge);
 
-        float oppReach = t.Weapon.Ranged ? 0 : t.Weapon.Reach;
+        float oppReach = t.Reach;
         float theirLeft = t.State == FState.Windup ? t.StateDur - t.StateTime : 0;
         var situation = new Situation(band, threat, ranged, f.Loaded, f.Shield != null, f.Record.Aggression,
             Outrange: !ranged && reach > oppReach + 15 && d > oppReach,
             CanBeatWindup: !ranged && theirLeft > f.Spec(AttackKind.Quick).Windup + 0.04f && d <= reach * 0.95f,
-            TargetRanged: t.Weapon.Ranged);
+            TargetRanged: t.Weapon.Ranged, Cornered: cornered);
         var prior = Brain.Prior(situation);
 
         string ctx = $"{band}{threat}{(cornered ? 1 : 0)}";
@@ -363,19 +693,33 @@ public sealed class Game
         var bias = new double[Brain.ActionCount];
         float boredom = Math.Max(0, Time - Math.Max(f.LastCombatTime, t.LastCombatTime) - 1.5f);
         double b = Math.Min(0.8, boredom * 0.15);
-        bias[(int)FAction.Advance] += b; bias[(int)FAction.Attack] += b; bias[(int)FAction.Kick] += b * 0.5;
-        bias[(int)FAction.Leap] += b * 0.5; bias[(int)FAction.Heavy] += b * 0.5;
-        bias[(int)FAction.Retreat] -= b; bias[(int)FAction.Hold] -= b * 0.5;
+        if (ranged)
+        {
+            // An archer's impatience means shooting more, never walking in.
+            bias[(int)FAction.Attack] += b; bias[(int)FAction.Heavy] += b * 0.5;
+        }
+        else
+        {
+            bias[(int)FAction.Advance] += b; bias[(int)FAction.Attack] += b; bias[(int)FAction.Kick] += b * 0.5;
+            bias[(int)FAction.Leap] += b * 0.5; bias[(int)FAction.Heavy] += b * 0.5;
+            bias[(int)FAction.Retreat] -= b; bias[(int)FAction.Hold] -= b * 0.5;
+        }
         if (threat == 0) bias[(int)FAction.Block] -= b * 0.5;
+        if (f.Record.Rival == t.Name) { bias[(int)FAction.Attack] += 0.15; bias[(int)FAction.Heavy] += 0.15; bias[(int)FAction.Advance] += 0.1; }
+        if (!sameLevel && !ranged) bias[(int)FAction.Advance] += 0.5;
+        if (plunge) bias[(int)FAction.Leap] += 0.6;
+        ReadsBias(f, t, bias, band);
+        StaminaBias(f, t, bias, ranged);
         int a = f.Brain.Choose(general, matchup, prior, valid, bias);
+        Observe(f, (FAction)a);
         // Close-range tactics are learned; long-range positioning stays on instinct
         // (its payoff comes too late for this simple learner to judge fairly).
-        if (band <= 1 || threat != 0 || a == (int)FAction.Leap)
+        if (sameLevel && (band <= 1 || threat != 0 || a == (int)FAction.Leap))
             f.Open.Add(new Decision { GeneralKey = general, MatchupKey = matchup, Action = a, Prior = prior[a] });
-        Execute(f, t, (FAction)a, cornered);
+        Execute(f, t, (FAction)a, cornered, threat);
     }
 
-    private void Execute(Fighter f, Fighter t, FAction a, bool cornered)
+    private void Execute(Fighter f, Fighter t, FAction a, bool cornered, int threat)
     {
         f.CurrentAction = a;
         switch (a)
@@ -383,7 +727,10 @@ public sealed class Game
             case FAction.Advance: f.DecisionTimer = _rng.Range(0.25f, 0.5f); break;
             case FAction.Retreat: f.DecisionTimer = _rng.Range(0.3f, 0.6f); break;
             case FAction.Hold: f.DecisionTimer = _rng.Range(0.15f, 0.4f); break;
-            case FAction.Attack: StartAttack(f, AttackKind.Normal); break;
+            case FAction.Attack:
+                StartAttack(f, AttackKind.Normal);
+                if (_rng.NextDouble() < FeintChance(f, t)) f.Feinting = true;
+                break;
             case FAction.Quick: StartAttack(f, AttackKind.Quick); break;
             case FAction.Heavy: StartAttack(f, AttackKind.Heavy); break;
             case FAction.Kick: StartAttack(f, AttackKind.Kick); break;
@@ -401,12 +748,29 @@ public sealed class Game
                 break;
             }
             case FAction.Dodge:
-                f.SetState(FState.Dodge, 0.38f);
-                f.DodgeDir = cornered ? 1 : -1;
-                f.KX = f.Facing * f.DodgeDir * 340;
-                f.DodgeCooldown = 1.0f;
-                Dust(f);
+            {
+                // Mostly a quick hop back out of reach. A full roll (which slips past anything) is rare:
+                // for incoming arrows and bolts, to escape a corner, or now and then for flair.
+                bool roll = f.RollCooldown <= 0 && f.Stamina >= 22 && (cornered || threat == 3 || _rng.NextDouble() < 0.15);
+                f.Stamina -= roll ? 22 : 8;
+                f.Rolling = roll;
+                f.DodgeCooldown = 0.8f;
+                if (roll)
+                {
+                    f.SetState(FState.Dodge, 0.38f);
+                    f.DodgeDir = cornered ? 1 : -1;
+                    f.KX = f.Facing * f.DodgeDir * 340;
+                    f.RollCooldown = 3.5f;
+                    Dust(f);
+                }
+                else
+                {
+                    f.SetState(FState.Dodge, 0.22f);
+                    f.DodgeDir = -1;
+                    f.KX = -f.Facing * 330;
+                }
                 break;
+            }
         }
     }
 
@@ -430,6 +794,10 @@ public sealed class Game
     {
         f.Attack = kind;
         f.HitLanded = false;
+        f.Feinting = false;
+        bool shot = f.Weapon.Ranged && kind is not (AttackKind.Kick or AttackKind.Bash);
+        f.Stamina = Math.Max(0, f.Stamina - (shot ? 5 : StaminaCost(kind)));
+        if (f.Exhausted) windupMul *= 1.3f;
         f.SetState(FState.Windup, f.Spec(kind).Windup * windupMul);
         // Opponents see it coming and react after a human-ish delay.
         foreach (var o in Fighters)
@@ -439,12 +807,17 @@ public sealed class Game
 
     private void StartLeap(Fighter f, Fighter? t)
     {
-        float land = t == null ? f.X + f.Facing * 120 : t.X - f.Facing * f.Weapon.Reach * 0.7f;
+        float land = t == null ? f.X + f.Facing * 120 : t.X - f.Facing * f.Reach * 0.7f;
+        land = Math.Clamp(land, 12, Width - 12);
         float dist = land - f.X;
         float dur = Math.Clamp(Math.Abs(dist) / 320f, 0.25f, 0.55f);
         f.LeapVX = dist / dur;
+        f.LeapFromY = f.Y;
+        f.LeapToY = t != null && !t.Airborne ? t.FloorY : SupportAt(land, f.Y);
+        f.Plunging = f.LeapToY < f.LeapFromY - 20;
         f.SetState(FState.Leap, dur);
         Dust(f);
+        Emit(SoundKind.Jump, 0.5f, f.X);
         foreach (var o in Fighters)
             if (o.Target == f && o.Free && o.PendingBlock <= 0)
                 o.DecisionTimer = Math.Min(o.DecisionTimer, ReactionTime(o));
@@ -455,9 +828,10 @@ public sealed class Game
         var spec = f.Spec(f.Attack);
         f.SetState(FState.Strike, spec.Active);
         bool shot = f.Weapon.Ranged && f.Attack is not (AttackKind.Kick or AttackKind.Bash);
-        if (shot) Fire(f);
-        else if (f.Attack is AttackKind.Normal or AttackKind.Heavy) f.KX += f.Facing * 110; // step into the swing
+        if (shot) { Fire(f); return; }
+        if (f.Attack is AttackKind.Normal or AttackKind.Heavy) f.KX += f.Facing * 110; // step into the swing
         else if (f.Attack == AttackKind.Bash) f.KX += f.Facing * 160;
+        Emit(f.Attack == AttackKind.Kick ? SoundKind.Kick : SoundKind.Swing, f.Attack == AttackKind.Heavy ? 0.8f : 0.45f, f.X);
     }
 
     /// <summary>After a clean hit, chain straight into another blow while they're reeling.</summary>
@@ -465,409 +839,11 @@ public sealed class Game
     {
         if (t == null || !f.HitLanded || f.Weapon.Ranged || f.Combo >= 2) return false;
         if (f.Attack is not (AttackKind.Normal or AttackKind.Quick or AttackKind.Leap)) return false;
-        if (t.State is not (FState.Hurt or FState.Stunned) || Math.Abs(t.X - f.X) > f.Weapon.Reach * 1.1f) return false;
+        if (t.State is not (FState.Hurt or FState.Stunned) || Math.Abs(t.X - f.X) > f.Reach * 1.1f) return false;
         if (_rng.NextDouble() > 0.3 + 0.4 * f.Skill) return false;
         f.Combo++;
         StartAttack(f, f.Combo == 2 && _rng.NextDouble() < 0.5 ? AttackKind.Heavy : AttackKind.Quick, 0.7f);
         if (f.Combo == 2) AddText("combo!", new Vec2(f.X, Ground - f.Y - 100), 9, f.Color);
         return true;
-    }
-
-    // ------------------------------------------------------------------ combat
-
-    private void TryMeleeHit(Fighter f)
-    {
-        var spec = f.Spec(f.Attack);
-        foreach (var o in Fighters)
-        {
-            if (!Enemies(f, o) || !o.Targetable) continue;
-            float dx = o.X - f.X;
-            if (Math.Abs(dx) > 10 && Math.Sign(dx) != f.Facing) continue;
-            if (Math.Abs(dx) > spec.Reach + 8 || Math.Abs(o.Y - f.Y) > 30) continue;
-            f.HitLanded = true;
-            Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
-        }
-    }
-
-    private (float angle, Vec2 origin, Vec2 vel) AimFor(Fighter f, Fighter t, float speedMul = 1f)
-    {
-        var w = f.Weapon;
-        var origin = new Vec2(f.X + f.Facing * 18, Ground - f.Y - 50);
-        // Lead a moving target a little.
-        var target = new Vec2(t.X + (t.WalkVX + t.KX * 0.3f) * 0.15f * f.Skill, Ground - t.Y - 45);
-        float speed = w.ProjectileSpeed * speedMul;
-        float dx = target.X - origin.X;
-        float time = Math.Max(0.05f, Math.Abs(dx) / speed);
-        float vy = (target.Y - origin.Y - 0.5f * w.ProjectileGravity * time * time) / time;
-        var vel = new Vec2(f.Facing * speed, vy);
-        return (MathF.Atan2(vel.Y, Math.Abs(vel.X)), origin, vel);
-    }
-
-    private void Fire(Fighter f)
-    {
-        var t = f.Target;
-        if (t == null || !f.Loaded) return;
-        bool power = f.Attack == AttackKind.Heavy, snap = f.Attack == AttackKind.Quick;
-        var (_, origin, vel) = AimFor(f, t, power ? 1.3f : 1f);
-        float spread = snap ? 70 : power ? 12 : 25;
-        vel = new Vec2(vel.X, vel.Y + _rng.Range(-spread, spread));
-        float dmg = f.Weapon.Damage * (power ? 1.5f : snap ? 0.7f : 1f);
-        // Hard to aim properly with someone in your face.
-        if (Math.Abs(t.X - f.X) < 60) dmg *= 0.7f;
-        Projectiles.Add(new Projectile
-        {
-            Owner = f, Pos = origin, Vel = vel, Gravity = f.Weapon.ProjectileGravity,
-            Damage = dmg, Knockback = f.Weapon.Knockback * (power ? 1.5f : 1f), Kind = f.Weapon.Shape,
-        });
-        f.Loaded = false;
-        f.ReloadLeft = f.Weapon.ReloadTime;
-        f.KX -= f.Facing * (power ? 70 : 40); // recoil
-    }
-
-    private void UpdateProjectiles(float dt)
-    {
-        foreach (var p in Projectiles)
-        {
-            p.Vel = new Vec2(p.Vel.X, p.Vel.Y + p.Gravity * dt);
-            p.Pos += p.Vel * dt;
-            foreach (var o in Fighters)
-            {
-                if (!Enemies(p.Owner, o) || !o.Targetable) continue;
-                float top = Ground - o.Y - 80, bottom = Ground - o.Y;
-                if (Math.Abs(p.Pos.X - o.X) < 8 && p.Pos.Y > top && p.Pos.Y < bottom)
-                {
-                    int dir = Math.Sign(p.Vel.X);
-                    bool evaded = o.State == FState.Dodge && o.StateTime > 0.03f && o.StateTime < 0.3f;
-                    var spec = new AttackSpec(0, 0, 0, p.Damage, p.Knockback, 0, 0, false, true, 0);
-                    Resolve(p.Owner, o, spec, isProjectile: true, dir);
-                    if (!evaded) { p.Dead = true; break; }
-                }
-            }
-            if (p.Dead) continue;
-            if (p.Pos.Y >= Ground - 1)
-            {
-                p.Dead = true;
-                Stuck.Add(new StuckProjectile { Pos = new Vec2(p.Pos.X, Ground - 1), Angle = MathF.Atan2(p.Vel.Y, p.Vel.X), Life = 5, Kind = p.Kind });
-            }
-            else if (p.Pos.X < -60 || p.Pos.X > Width + 60) p.Dead = true;
-        }
-        Projectiles.RemoveAll(p => p.Dead);
-    }
-
-    /// <summary>The heart of combat: dodge, parry, block or take the hit.</summary>
-    private void Resolve(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir)
-    {
-        var hitPoint = new Vec2(def.X - dir * 6, Ground - def.Y - 50);
-        att.LastCombatTime = def.LastCombatTime = Time;
-        float dmg = spec.Damage, kb = spec.Knockback;
-
-        // Dodge: invulnerable during most of the roll.
-        if (def.State == FState.Dodge && def.StateTime > 0.03f && def.StateTime < 0.3f)
-        {
-            def.Record.Dodges++;
-            def.Reward(0.35); att.Reward(-0.15);
-            AddText("dodge", hitPoint + new Vec2(0, -20), 9, new Rgba(90, 90, 90));
-            return;
-        }
-
-        bool facingAttacker = def.Facing == -dir;
-        if (def.State == FState.Block && facingAttacker)
-        {
-            // You can't parry a sword with a crossbow, but a shield works with anything.
-            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0);
-            if (isProjectile && def.Shield == null) window *= 0.5f;
-            if (spec.Parryable && def.StateTime <= window)
-            {
-                // Parry! Attacker is left open for a riposte.
-                if (!isProjectile)
-                {
-                    att.SetState(FState.Stunned, 0.8f);
-                    att.Combo = 0;
-                    att.KX = -dir * 160;
-                }
-                def.Record.Parries++;
-                def.Reward(0.6); att.Reward(-0.5);
-                def.SetState(FState.Recover, 0.06f);
-                AddText(isProjectile ? "DEFLECT!" : "PARRY!", hitPoint + new Vec2(0, -24), 13, new Rgba(240, 190, 20));
-                Sparks(hitPoint, new Rgba(255, 220, 60), 14);
-                return;
-            }
-
-            if (spec.BreaksGuard)
-            {
-                dmg *= 0.5f;
-                def.SetState(spec.Stun > 0 ? FState.Stunned : FState.Hurt, Math.Max(0.35f, spec.Stun));
-                AddText("guard break", hitPoint + new Vec2(0, -20), 9, new Rgba(200, 90, 20));
-            }
-            else
-            {
-                float red = isProjectile
-                    ? (def.Shield?.ProjectileBlock ?? def.Weapon.BlockReduction * 0.8f)
-                    : (def.Shield?.BlockReduction ?? def.Weapon.BlockReduction);
-                red = Math.Max(0, red - spec.GuardBreak);
-                dmg *= 1 - red;
-                kb *= 0.6f;
-                def.StateDur = Math.Max(def.StateDur, def.StateTime + 0.12f);
-                def.Reward(0.1);
-                AddText(spec.GuardBreak > 0.3f ? "crushed!" : "block", hitPoint + new Vec2(0, -20), 9, new Rgba(110, 110, 130));
-                Sparks(hitPoint, new Rgba(230, 230, 240), 6);
-            }
-        }
-        else
-        {
-            if (spec.Stun > 0) def.SetState(FState.Stunned, spec.Stun);
-            else def.SetState(FState.Hurt, dmg > 20 ? 0.4f : spec.BreaksGuard ? 0.3f : 0.25f);
-            def.PendingBlock = 0;
-            Sparks(hitPoint, def.Color, dmg > 20 ? 18 : 10);
-        }
-
-        dmg *= _rng.Range(0.85f, 1.15f);
-        if (att.InspiredUntil > Time) dmg *= 1.3f;
-        def.Hp -= dmg;
-        def.KX += dir * kb;
-        // Landing a hit is worth a bit more than taking one costs, so they don't learn to turtle.
-        att.Reward(dmg / 20 + (spec.BreaksGuard ? 0.05 : 0));
-        def.Reward(-dmg / 30);
-        if (dmg >= 1) AddText(((int)MathF.Round(dmg)).ToString(), hitPoint + new Vec2(_rng.Range(-6f, 6f), -30), dmg > 20 ? 13 : 10, new Rgba(200, 30, 30));
-
-        if (def.Hp <= 0) KnockOutFighter(def, att);
-    }
-
-    private void KnockOutFighter(Fighter loser, Fighter? winner)
-    {
-        loser.Hp = 0;
-        loser.SetState(FState.Dead);
-        loser.DeathTime = 0;
-        loser.Y = 0;
-        loser.PendingBlock = 0;
-        loser.Record.Losses++;
-        loser.Streak = 0;
-        loser.Reward(-0.8);
-        loser.FlushDecisions(Learning);
-
-        Save.Rounds++;
-        AddText("K.O.!", new Vec2(loser.X, Ground - 110), 18, new Rgba(200, 20, 20));
-        if (winner == null) { KnockOut?.Invoke(); return; }
-
-        winner.Record.Wins++;
-        winner.Streak++;
-        winner.Record.BestStreak = Math.Max(winner.Record.BestStreak, winner.Streak);
-        winner.Reward(0.8);
-        winner.FlushDecisions(Learning);
-        if (Mode == GameMode.Teams && winner.Team is 0 or 1) TeamKOs[winner.Team]++;
-        if (winner.Alive)
-        {
-            winner.Hp = Math.Min(Fighter.MaxHp, winner.Hp + 35);
-            if (winner.State is FState.Idle or FState.Recover or FState.Block) winner.SetState(FState.Victory, 1.3f);
-        }
-
-        if (winner.Streak >= 3) AddText($"{winner.Name} x{winner.Streak}!", new Vec2(winner.X, Ground - 130), 12, winner.Color);
-        KnockOut?.Invoke();
-    }
-
-    private void Respawn(Fighter f)
-    {
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout);
-        f.Hp = Fighter.MaxHp;
-        f.Loaded = true;
-        f.KX = 0; f.Y = 0;
-        f.Open.Clear();
-        f.DodgeCooldown = 0;
-        f.LeapCooldown = 0;
-        f.Combo = 0;
-        f.PendingBlock = 0;
-        f.LastCombatTime = Time;
-
-        bool right;
-        if (Mode == GameMode.Teams) right = f.Team == 1;
-        else
-        {
-            Fighter? nearest = null;
-            float best = float.MaxValue;
-            foreach (var o in Fighters)
-                if (Enemies(f, o) && o.Alive && Math.Abs(o.X - Width / 2) < best) { best = Math.Abs(o.X - Width / 2); nearest = o; }
-            right = nearest == null ? _rng.Next(2) == 0 : nearest.X < Width / 2;
-        }
-        f.X = right ? Width + 30 : -30;
-        f.Facing = right ? -1 : 1;
-        f.SetState(FState.Entering);
-        AddText($"{f.Name} returns with {f.Loadout.Describe}!", new Vec2(right ? Width - 130 : 130, Ground - 120), 10, f.Color, life: 2.5f);
-    }
-
-    // ------------------------------------------------------------------ player interaction
-
-    /// <summary>The fighter under a point (world coordinates), if any.</summary>
-    public Fighter? FighterAt(Vec2 p)
-    {
-        Fighter? best = null;
-        float bestD = 24;
-        foreach (var f in Fighters)
-        {
-            if (f.State is FState.Dead or FState.Entering) continue;
-            float top = Ground - f.Y - 95, bottom = Ground - f.Y + 4;
-            if (p.Y < top || p.Y > bottom) continue;
-            float d = Math.Abs(p.X - f.X);
-            if (d < bestD) { bestD = d; best = f; }
-        }
-        return best;
-    }
-
-    public void Grab(Fighter f)
-    {
-        if (f.State is FState.Dead or FState.Entering) return;
-        f.FlushDecisions(Learning);
-        f.SetState(FState.Grabbed);
-        f.PendingBlock = 0; f.Combo = 0; f.KX = 0;
-        AddText(_rng.Next(3) switch { 0 => "hey!", 1 => "put me down!", _ => "whoa!" }, new Vec2(f.X, Ground - f.Y - 105), 9, f.Color);
-    }
-
-    /// <summary>Moves a grabbed fighter so it hangs from the mouse by its head.</summary>
-    public void Drag(Fighter f, Vec2 mouse)
-    {
-        if (f.State != FState.Grabbed) return;
-        f.X = Math.Clamp(mouse.X, 12, Width - 12);
-        f.Y = Math.Clamp(Ground - mouse.Y - 80, 0, Ground - 95);
-    }
-
-    public void Throw(Fighter f, Vec2 velocity)
-    {
-        if (f.State != FState.Grabbed) return;
-        f.ThrowVX = Math.Clamp(velocity.X, -1500, 1500);
-        f.ThrowVY = Math.Clamp(-velocity.Y, -1500, 1500);
-        f.SetState(FState.Thrown);
-        if (f.Y <= 0.5f && Math.Abs(f.ThrowVY) < 50) { f.Y = 0; EnterIdle(f); }
-    }
-
-    private void UpdateThrown(Fighter f, float dt)
-    {
-        f.ThrowVY -= 900 * dt;
-        f.X += f.ThrowVX * dt;
-        f.Y += f.ThrowVY * dt;
-        if (f.X < 12 || f.X > Width - 12) { f.X = Math.Clamp(f.X, 12, Width - 12); f.ThrowVX = -f.ThrowVX * 0.5f; }
-        if (f.Y > Ground - 95) { f.Y = Ground - 95; f.ThrowVY = -Math.Abs(f.ThrowVY) * 0.3f; }
-        if (f.Y > 0) return;
-
-        f.Y = 0;
-        float impact = MathF.Sqrt(f.ThrowVX * f.ThrowVX + f.ThrowVY * f.ThrowVY);
-        float dmg = Math.Max(0, impact - 420) / 25;
-        f.KX = f.ThrowVX * 0.4f;
-        Dust(f); Dust(f);
-        if (dmg >= 1)
-        {
-            f.Hp -= dmg;
-            AddText(((int)dmg).ToString(), new Vec2(f.X, Ground - 80), 11, new Rgba(200, 30, 30));
-            if (f.Hp <= 0) { KnockOutFighter(f, null); return; }
-        }
-        f.SetState(FState.Stunned, dmg > 5 ? 0.9f : 0.4f);
-    }
-
-    /// <summary>The player cheers a fighter on: hits 30% harder and moves faster for a while.</summary>
-    public void Cheer(Fighter f)
-    {
-        if (!f.Alive) return;
-        f.InspiredUntil = Time + 8;
-        AddText(_rng.Next(3) switch { 0 => $"Go {f.Name}!", 1 => "You got this!", _ => $"{f.Name}! {f.Name}!" },
-            new Vec2(f.X, Ground - f.Y - 120), 11, new Rgba(230, 160, 0), life: 1.4f);
-        for (int i = 0; i < 12; i++)
-        {
-            float life = _rng.Range(0.5f, 1f);
-            Particles.Add(new Particle
-            {
-                Pos = new Vec2(f.X + _rng.Range(-14f, 14f), Ground - f.Y - _rng.Range(0f, 80f)), Vel = new Vec2(0, _rng.Range(-60f, -20f)),
-                Life = life, MaxLife = life, Size = _rng.Range(1.5f, 2.8f), Color = new Rgba(255, 200, 40),
-            });
-        }
-    }
-
-    /// <summary>Drops a crate with a random weapon (and maybe shield) from the top of the strip.</summary>
-    public void DropWeapon(float x)
-    {
-        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null) });
-    }
-
-    private void UpdatePickups(float dt)
-    {
-        foreach (var p in Pickups)
-        {
-            p.Life -= dt;
-            if (p.Pos.Y < Ground - 7)
-            {
-                p.VY += 700 * dt;
-                p.Pos = new Vec2(p.Pos.X, Math.Min(Ground - 7, p.Pos.Y + p.VY * dt));
-                continue;
-            }
-            foreach (var f in Fighters)
-            {
-                if (!f.Targetable || Math.Abs(f.X - p.Pos.X) > 14 || f.Y > 20) continue;
-                if (f.State is FState.Windup or FState.Strike or FState.Leap) continue;
-                f.Loadout = p.Loadout;
-                f.Loaded = true;
-                p.Taken = true;
-                AddText($"{f.Name} grabs the {p.Loadout.Describe}!", new Vec2(f.X, Ground - 125), 10, f.Color, life: 1.8f);
-                Sparks(new Vec2(p.Pos.X, Ground - 10), new Rgba(255, 220, 90), 10);
-                break;
-            }
-        }
-        Pickups.RemoveAll(p => p.Taken || p.Life <= 0);
-    }
-
-    // ------------------------------------------------------------------ effects
-
-    private void UpdateEffects(float dt)
-    {
-        foreach (var p in Particles)
-        {
-            p.Life -= dt;
-            if (p.Gravity) p.Vel = new Vec2(p.Vel.X, p.Vel.Y + 400 * dt);
-            p.Pos += p.Vel * dt;
-            if (p.Pos.Y > Ground) { p.Pos = new Vec2(p.Pos.X, Ground); p.Vel = new Vec2(p.Vel.X * 0.5f, 0); }
-        }
-        Particles.RemoveAll(p => p.Life <= 0);
-        foreach (var t in Texts) { t.Life -= dt; t.Pos = new Vec2(t.Pos.X, t.Pos.Y - 18 * dt); }
-        Texts.RemoveAll(t => t.Life <= 0);
-        foreach (var s in Stuck) s.Life -= dt;
-        Stuck.RemoveAll(s => s.Life <= 0);
-    }
-
-    public void AddText(string text, Vec2 pos, float size, Rgba color, float life = 0.9f)
-    {
-        float x = Math.Clamp(pos.X, 60, Math.Max(60, Width - 60));
-        Texts.Add(new FloatingText { Text = text, Pos = new Vec2(x, Math.Max(4, pos.Y)), Size = size, Color = color, Life = life, MaxLife = life });
-    }
-
-    private void Sparks(Vec2 at, Rgba color, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            float life = _rng.Range(0.2f, 0.45f);
-            Particles.Add(new Particle
-            {
-                Pos = at, Vel = Vec2.Polar(_rng.Range(0, MathF.Tau), _rng.Range(60f, 200f)),
-                Life = life, MaxLife = life, Size = _rng.Range(1.2f, 2.4f), Color = color, Gravity = true,
-            });
-        }
-    }
-
-    private void Dust(Fighter f)
-    {
-        for (int i = 0; i < 6; i++)
-        {
-            float life = _rng.Range(0.25f, 0.5f);
-            Particles.Add(new Particle
-            {
-                Pos = new Vec2(f.X, Ground - 1), Vel = new Vec2(_rng.Range(-60f, 60f), _rng.Range(-40f, -10f)),
-                Life = life, MaxLife = life, Size = _rng.Range(1.5f, 3f), Color = new Rgba(140, 130, 120, 160),
-            });
-        }
-    }
-
-    private void ChargeSpark(Fighter f)
-    {
-        var at = new Vec2(f.X - f.Facing * 10 + _rng.Range(-12f, 12f), Ground - f.Y - 70 + _rng.Range(-12f, 12f));
-        Particles.Add(new Particle
-        {
-            Pos = at, Vel = new Vec2(0, -30), Life = 0.3f, MaxLife = 0.3f, Size = _rng.Range(1.2f, 2.2f),
-            Color = new Rgba(255, 200, 40, 220),
-        });
     }
 }

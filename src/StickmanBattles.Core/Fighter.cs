@@ -1,6 +1,6 @@
 namespace StickmanBattles.Core;
 
-public enum FState { Idle, Windup, Strike, Recover, Block, Dodge, Stunned, Hurt, Victory, Entering, Dead, Leap, Grabbed, Thrown }
+public enum FState { Idle, Windup, Strike, Recover, Block, Dodge, Stunned, Hurt, Victory, Entering, Dead, Leap, Grabbed, Thrown, Waiting }
 
 public enum AttackKind { Normal, Quick, Heavy, Leap, Kick, Bash }
 
@@ -11,16 +11,18 @@ public readonly record struct AttackSpec(
 
 public sealed class Fighter
 {
-    public const float MaxHp = 100f;
+    public const float BaseHp = 100f;
     public const float KickReach = 36f;
     public const float BaseWalkSpeed = 75f;
+    public const float Gravity = 900f;
 
     public Fighter(string name, Rgba color, FighterRecord record, Brain brain, Loadout loadout)
     {
         Name = name; Color = color; Record = record; Brain = brain; Loadout = loadout;
     }
 
-    public string Name { get; }
+    public string Name { get; }                    // id
+    public string Shown => Record.Shown;           // display name
     public Rgba Color { get; }
     public FighterRecord Record { get; }
     public Brain Brain { get; }
@@ -28,14 +30,25 @@ public sealed class Fighter
     public WeaponDef Weapon => Loadout.Weapon;
     public ShieldDef? Shield => Loadout.Shield;
 
-    // Physics. X is the body center; Y is the height above the ground.
+    /// <summary>Body size multiplier (bosses are big).</summary>
+    public float Size = 1f;
+    public bool IsBoss;
+    public float BossHp;
+    public bool LevelBonuses = true;
+
+    // Physics. X is the body center; Y is the height above the bottom of the arena.
     public float X;
     public float Y;
+    public float FloorY;      // height of whatever it is standing on
+    public bool Airborne;
+    public float VY;          // vertical speed while airborne (up is positive)
+    public float JumpVX;      // horizontal speed of a jump
     public float KX;          // knockback / dodge velocity (decays)
     public float WalkVX;      // intended walking velocity this frame
     public int Facing = 1;    // +1 right, -1 left
+    public float FallStartY;
 
-    public float Hp = MaxHp;
+    public float Hp = BaseHp;
     public FState State = FState.Idle;
     public float StateTime;
     public float StateDur;
@@ -48,45 +61,78 @@ public sealed class Fighter
     public int Combo;
     public float LeapCooldown;
     public float LeapVX;
+    public float LeapFromY, LeapToY;
     public float PendingBlock;   // seconds until a timed block goes up
     public float InspiredUntil;  // cheered on by the player
+    public float BurnUntil;      // on fire
+    public float FlinchCooldown;
     public float ThrowVX, ThrowVY;
     public bool HitLanded;
     public bool Loaded = true;
     public float ReloadLeft;
     public float DodgeCooldown;
-    public int DodgeDir = -1; // -1 = roll backward, +1 = roll forward
+    public int DodgeDir = -1; // -1 = backward, +1 = forward
+    public bool Rolling;       // a full roll (rare, evades everything) rather than a quick backstep
+    public float RollCooldown;
+    public float HopY;          // small hop drawn on top of the floor height (backsteps, victory jumps)
+    public Animal? Pet;
+    public float Stamina = MaxStamina;
+    public const float MaxStamina = 100f;
+    public bool Exhausted => Stamina < 15;
+    public bool Feinting;       // this windup is a bluff: it will be pulled back to bait a block or dodge
+    public bool Plunging;       // leaping down from higher ground
+    public float FlankCooldown;
+    public Pickup? WantPickup;
+    public string? LastKnockedOutBy;  // for revenge  // a weapon crate it has decided to go and grab
     public float DeathTime;
     public float WalkPhase;
     public int Streak;
     public float AimAngle;
     public float LastCombatTime;
     public Fighter? Target;
+    public Fighter? LastHitBy;
+    public Ragdoll? Ragdoll;
 
     public readonly List<Decision> Open = new();
 
     public bool Alive => State != FState.Dead;
-    public bool Targetable => State is not (FState.Dead or FState.Entering or FState.Grabbed or FState.Thrown);
+    public bool Targetable => State is not (FState.Dead or FState.Entering or FState.Grabbed or FState.Thrown or FState.Waiting);
     public bool Free => State is FState.Idle;
+    public bool OnFire(float time) => BurnUntil > time;
+
     /// <summary>0..1, grows with fights fought: faster reactions, better parry timing, more combos.</summary>
-    public float Skill => Math.Min(1f, (Record.Wins + Record.Losses) / 60f);
+    public float Skill => IsBoss ? 0.6f : Math.Min(1f, (Record.Wins + Record.Losses) / 60f);
+    public int Level => Record.Level;
+
+    public float MaxHp => IsBoss ? BossHp : BaseHp + (LevelBonuses ? Math.Min(20f, (Level - 1) * 1.5f) : 0f);
+    public float DamageMul => (IsBoss ? 1.2f : 1f) * (LevelBonuses ? 1f + Math.Min(0.1f, (Level - 1) * 0.01f) : 1f);
+
+    public GearDef? HatGear => GearCatalog.Get(Record.Hat);
+    public GearDef? ArmorGear => GearCatalog.Get(Record.Armor);
+    public GearDef? CapeGear => GearCatalog.Get(Record.Cape);
+    public float ArmorValue => IsBoss ? 0.15f : (HatGear?.Armor ?? 0) + (ArmorGear?.Armor ?? 0);
+
+    public float Height => 80 * Size;
 
     public AttackSpec Spec(AttackKind kind)
     {
         var w = Weapon;
+        float r = Size;
         return kind switch
         {
-            AttackKind.Quick => new(Math.Max(0.13f, w.Windup * 0.55f), w.Active, w.Recovery * 0.7f, w.Damage * 0.55f, w.Knockback * 0.5f, w.Reach * 0.92f, w.GuardBreak, false, true, 0),
-            AttackKind.Heavy => new(w.Windup * 1.7f, w.Active * 1.2f, w.Recovery * 1.3f, w.Damage * 1.7f, w.Knockback * 1.6f, w.Reach * 1.05f, w.GuardBreak + 0.3f, false, true, 0),
-            AttackKind.Leap => new(0.16f, w.Active, w.Recovery * 1.4f, w.Damage * 1.35f, w.Knockback * 1.3f, w.Reach * 0.95f, w.GuardBreak + 0.15f, false, true, 0),
-            AttackKind.Kick => new(0.14f, 0.1f, 0.22f, 5, 220, KickReach, 0, true, false, 0),
-            AttackKind.Bash => new(0.15f, 0.1f, 0.25f, 4, 180, 38, 0, true, false, 0.5f),
-            _ => new(w.Windup, w.Active, w.Recovery, w.Damage, w.Knockback, w.Reach, w.GuardBreak, false, true, 0),
+            AttackKind.Quick => new(Math.Max(0.13f, w.Windup * 0.55f), w.Active, w.Recovery * 0.7f, w.Damage * 0.55f, w.Knockback * 0.5f, w.Reach * 0.92f * r, w.GuardBreak, false, true, 0),
+            AttackKind.Heavy => new(w.Windup * 1.7f, w.Active * 1.2f, w.Recovery * 1.3f, w.Damage * 1.7f, w.Knockback * 1.6f, w.Reach * 1.05f * r, w.GuardBreak + 0.3f, false, true, 0),
+            AttackKind.Leap => new(0.16f, w.Active, w.Recovery * 1.4f, w.Damage * 1.35f, w.Knockback * 1.3f, w.Reach * 0.95f * r, w.GuardBreak + 0.15f, false, true, 0),
+            AttackKind.Kick => new(0.14f, 0.1f, 0.22f, 5, 220, KickReach * r, 0, true, false, 0),
+            AttackKind.Bash => new(0.15f, 0.1f, 0.25f, 4, 180, 38 * r, 0, true, false, 0.5f),
+            _ => new(w.Windup, w.Active, w.Recovery, w.Damage, w.Knockback, w.Reach * r, w.GuardBreak, false, true, 0),
         };
     }
 
-    public bool Inspired(float time) => InspiredUntil > time;
-    public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f) * (InspiredUntil > 0 ? 1.15f : 1f);
+    public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size;
+
+    public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f)
+        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f);
 
     public void SetState(FState s, float dur = 0)
     {
@@ -108,7 +154,7 @@ public sealed class Fighter
             d.Age += dt;
             if (d.Age >= Brain.DecisionWindow)
             {
-                if (learn) Brain.Learn(d);
+                if (learn && !IsBoss) Brain.Learn(d);
                 Open.RemoveAt(i);
             }
         }
@@ -116,7 +162,7 @@ public sealed class Fighter
 
     public void FlushDecisions(bool learn)
     {
-        if (learn) foreach (var d in Open) Brain.Learn(d);
+        if (learn && !IsBoss) foreach (var d in Open) Brain.Learn(d);
         Open.Clear();
     }
 }

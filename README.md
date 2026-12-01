@@ -1,106 +1,114 @@
 # Stickman Battles
 
-Stickmen fight along the bottom of your Windows desktop, just above the taskbar. The window is
-transparent, always on top, and click-through, so you can keep working while they brawl.
+Stickmen fight on your Windows desktop: along the taskbar, across the bottom half of the screen, or over the
+whole screen, climbing on top of your open windows. The window is transparent, always on top, and click-through,
+so you can keep working while they brawl.
 
-King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random
-weapon (and maybe a shield) and takes on the champion again. The champion keeps its weapon and gets a
-little health back.
+King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
+(and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
+
+![Fighters on ledges](docs/v3-arena.gif)
 
 ## Run it
 
-1. Unzip `StickmanBattles-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v3-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
-2. A small stickman icon appears in the system tray (you may need the `^` arrow). Right-click it for:
-   * **Interact**: turn on to play with them (see below)
-   * **Drop a weapon crate**
-   * **Size**: Small, Normal, Large, Huge, Giant
-   * **Mode**: 1 vs 1 (king of the hill), 2 vs 2 (teams), Free for all
-   * Add a fighter (free for all), Pause, Hide, Fighters learn on/off, Forget everything, Open settings folder, Quit
+2. The settings window opens the first time. After that, **click the stickman icon in the system tray**
+   (you may need the `^` arrow) or press **Ctrl+Alt+S** to open it. Right-click the tray icon for a quick menu.
 
-Hotkeys: **Ctrl+Alt+I** interact on/off, **Ctrl+Alt+P** pause, **Ctrl+Alt+H** hide/show, **Ctrl+Alt+Q** quit.
+Everything is saved when you close it: settings, names, levels, gear, what each fighter has learned,
+records, kings and bets live in `%AppData%\StickmanBattles\`.
+
+### Hotkeys
+
+| Keys | What it does |
+|---|---|
+| Ctrl+Alt+S | Settings, fighters, betting and kings window |
+| Ctrl+Alt+M | Mute or unmute |
+| Ctrl+Alt+I | Interact mode on/off (grab, throw, cheer) |
+| Ctrl+Alt+L | Leaderboard on/off |
+| Ctrl+Alt+P | Pause |
+| Ctrl+Alt+H | Hide / show |
+| Ctrl+Alt+Q | Quit |
+
+## The settings window
+
+* **Game:** mode (1 vs 1 king of the hill, 2 vs 2, free for all), number of fighters, game speed, learning,
+  level bonuses, fall damage, sudden death, arena (strip above the taskbar, bottom half, whole screen),
+  strip height, fighter size, terrain (flat, random ledges, the tops of your windows, or both), how often bosses
+  and tournaments happen, slow-motion and ragdoll knockouts, war dogs, birds and rabbits. Buttons to summon a
+  boss, start or end a tournament, drop a weapon crate, add a fighter, roll new ledges, and pause.
+* **Display:** names and health bars, damage numbers, the leaderboard (on or off, which corner, with or without
+  kings), frame rate, and whether they react to your mouse and typing.
+* **Sound:** on/off and volume. Sound starts quiet (20%) and Ctrl+Alt+M mutes it any time.
+* **Fighters:** every fighter's record. Rename them, **award any hat, armour or cape**, let them dress
+  themselves in the best gear they've unlocked, cheer them on, give them a war dog, or wipe what one has learned.
+* **Betting:** you start with 100 points. When a fight starts, bet on who scores the next knockout; the odds
+  come from records, levels and current health. You get a point for every knockout you watch, and if you go
+  broke a kind stranger tops you up.
+* **Kings:** the current king, a hall of fame of the longest reigns, every reign with how many challengers it
+  survived and who ended it, and all-time records.
+
+## What's in the fight
+
+* **Weapons:** dagger, sword, longsword, mace, axe, spear, warhammer, whip (very long reach, flimsy), flail
+  (hard to parry, cuts through blocks), crossbow, bow, throwing axes, bombs (lobbed, fizz, then explode),
+  fire staff (sets people on fire) and lightning staff (a scorch mark warns you, then the bolt falls).
+* **Shields:** buckler (best for parrying), round, kite and tower.
+* **Moves:** attack, quick jab, heavy charged blow, leap attack, plunge (leap down from a ledge), kick and shield
+  bash (break a guard), block and parry, a quick backstep, and (rarely) a full roll that slips past anything.
+* **Stamina:** attacks, rolls and soaking blows on a block all tire a fighter (the thin yellow bar). A tired
+  fighter swings slower and walks slower, and a guard with no stamina left caves in.
+* **Terrain:** fighters jump up onto ledges and window tops, drop down, get knocked off edges, and take fall damage
+  from big drops. Higher ground gives melee fighters a small damage bonus.
+* **Gear:** fighters earn XP and level up, unlocking a headband, cap, helmets, leather, chainmail and plate
+  armour, capes and a royal cape. Some items can only be awarded: by you, or for winning a tournament (crown)
+  or slaying a boss (horned skull). Armour soaks a little damage; heavy armour slows a bit.
+* **Events:** bosses (a giant everyone teams up against), 8-fighter tournament brackets, sudden death when a fight
+  drags on, slow-motion ragdoll knockouts, rivalries and revenge.
+* **Animals:** war dogs that fight beside their owner (and run home if hurt), and birds and rabbits that wander
+  through and scatter when the fighting or your mouse gets close.
+* **Reactions:** a fast mouse makes nearby fighters flinch out of the way. A burst of typing fires them up.
+  (Key presses are only counted, never recorded.)
 
 ### Interact mode
 
 Normally your mouse goes straight through the fighters. Turn on interact mode (Ctrl+Alt+I) and:
 
 * **Drag a fighter** to pick it up by the head, then let go to throw it. A hard throw hurts when it lands.
-* **Right-click a fighter** to cheer it on. For 8 seconds it hits 30% harder and moves faster (gold glow at its feet).
-* **Click empty space** in the strip to drop a weapon crate. Whoever walks over it swaps to that weapon.
+* **Right-click a fighter** to cheer it on (hits harder and moves faster for 8 seconds).
+* **Click empty space** to drop a weapon crate.
 
-While interact mode is on, the battle strip catches your clicks, so turn it off (Ctrl+Alt+I again) to use the
-desktop under it.
+While interact mode is on, the arena catches your clicks, so turn it off again to use the desktop under it.
 
-## Settings
+## How they get smarter
 
-`%AppData%\StickmanBattles\settings.json` (created on first run; restart the app after editing):
-
-| Setting | Default | What it does |
-|---|---|---|
-| `Mode` | Duel | `Duel` (1v1 king of the hill), `Teams` (2v2) or `FreeForAll`. Also in the tray menu. |
-| `Fighters` | 4 | Number of fighters in free for all (3 to 8). |
-| `Scale` | 1.5 | Size of the stickmen. Also in the tray menu (Small 0.75 to Giant 3). |
-| `StripHeight` | 200 | Height of the battle strip at Normal size; it grows with the size setting. |
-| `GameSpeed` | 1.0 | Simulation speed. |
-| `Learning` | true | Whether fighters keep learning. |
-| `ShowHud` | true | Names, health bars, weapon names and the scoreboard. |
-
-What they've learned, plus wins and losses, are saved in `%AppData%\StickmanBattles\save.json`.
-
-## How the fighting works
-
-* **Weapons:** dagger, sword, longsword, mace, axe, spear, warhammer, crossbow, bow. Each has its own reach,
-  damage, wind-up time, recovery, knockback and blocking ability. Maces, axes and warhammers cut through blocks.
-* **Shields:** buckler (best for parrying), round, kite, and tower (blocks nearly everything but slows you down).
-  One-handed weapons get a shield 60% of the time.
-* **Block:** cuts damage. **Parry:** a block raised at just the right moment (the first ~0.14 s) cancels the hit
-  and stuns the attacker, leaving them open to a counter. A shield can also deflect arrows.
-* **Dodge:** a quick roll that you can't be hit during. If cornered, they roll forward past the opponent.
-* **Kick:** short range and low damage, but it breaks a block. Archers use it to make space.
-* **Quick jab:** a fast, weaker attack. Good for beating a slow swing to the punch.
-* **Heavy attack:** a slow charged blow (glows while charging) that does about 1.7x damage and smashes through blocks.
-  Fighters save it for when the opponent is stunned or off balance.
-* **Leap attack:** jumps in from a distance and strikes on landing. Great for closing in on an archer.
-* **Shield bash:** with a shield, shove the opponent, break their guard and stun them briefly.
-* **Combos:** after a clean hit they can chain more blows while the opponent is reeling.
-* **Power shot / snap shot:** archers can take a slow, hard-hitting aimed shot or a quick, inaccurate one.
-* **Ranged:** bows and crossbows have to reload, and reloading is slow while moving. Melee fighters
-  sprint at an archer who is reloading.
-
-### Getting better at fighting
-
-Fighters react to what they see: they time their blocks so the parry lands right when the blow does, stay
-just outside a shorter weapon's reach and poke, punish a stunned opponent with a heavy attack, break a turtling
-opponent's guard with a kick or bash, and lead moving targets with arrows. Their **skill** also grows with every
-fight they've had (up to about 60 fights): faster reactions, more precise parries and more combos.
-
-### Teams (2v2)
-
-Red and Orange take on Blue and Teal. Teammates can't hurt each other (arrows fly past friends), the shadows under
-their feet show the team color, and the scoreboard counts knockouts per team. A knocked-out fighter comes back from
-its own team's side with a new weapon.
-
-### Learning
-
-Each fighter has a small "brain" (a contextual bandit, see `Brain.cs`). In every close-range situation
-(distance, what the opponent is doing, whether they're cornered) it scores each option (attack, kick,
-block/parry, dodge, advance, retreat, hold) by how well it worked before: damage dealt minus damage taken,
-plus bonuses for parries and dodges. It keeps one table for general experience and another for each weapon
-matchup, so it can learn things like "parry the warhammer, dodge the crossbow". Learning starts from built-in
-instincts and can only shift them so far, so the fighters stay aggressive. In a headless test, a learning
-fighter won about 76% of its fights against an identical fighter that couldn't learn (two non-learners split 50/50).
+* **Learning:** each fighter has a small "brain" (a contextual bandit, see `Brain.cs`) that scores its options in
+  each close-range situation by how well they worked before, with one table for general experience and one per
+  weapon matchup. Learning starts from built-in instincts and can only shift them so far, so they stay aggressive.
+  In a headless test a learner goes from 50% to about 60% wins against an identical fighter that can't learn.
+* **Reading opponents:** they remember each opponent's habits (how often they attack, block, dodge or back off)
+  and counter them: kick and bash a turtle, parry a swinger, chase a runner. This is saved too.
+* **Feints:** against fighters who block or dodge a lot, they fake an attack and punish the flinch.
+* **Archers keep their distance:** ranged fighters back away from anyone close, climb onto ledges to get away,
+  and look for high ground to shoot from. Rolls are rare; they mostly backstep, block and parry.
+* **Better weapons:** a knocked-out fighter sometimes drops its weapon, and fighters will go and grab a weapon
+  that has done well for them (or for everyone) in the past.
+* **Team play (2 vs 2):** they gang up on one enemy, go after whoever is beating up a hurt teammate, and jump over
+  an enemy their teammate is already fighting to hit it from behind (blows from behind can't be blocked).
+* **Skill** grows with every fight (up to about 60): faster reactions, sharper parries, more combos and feints.
 
 ## Project layout
 
 ```
 src/StickmanBattles.Core      game rules, AI and drawing (no Windows dependencies)
-  Armory.cs                   weapons and shields. Add a line here to add a weapon
-  Game.cs                     simulation: movement, combat, king of the hill, respawns
+  Armory.cs, Gear.cs          weapons, shields, hats and armour. Add a line to add one
+  Game*.cs                    simulation: movement and terrain, combat, events, betting, animals, tactics
   Brain.cs                    learning
-  Painter.cs                  procedural stickman animation and weapon drawing
-src/StickmanBattles.Desktop   Windows overlay: layered click-through window, tray icon, hotkeys
-tools/StickmanBattles.Sim     headless test bench (balance, learning, SVG frame renders)
+  Painter.cs                  procedural stickman animation, weapons, gear, animals, leaderboard
+src/StickmanBattles.Desktop   Windows overlay, tray icon, hotkeys, settings window, sound, window terrain
+tools/StickmanBattles.Sim     headless test bench (balance, learning, soak tests, SVG frame renders)
 ```
 
 ### Build from source
@@ -111,12 +119,8 @@ Install the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0), then
 Test bench (works on any OS):
 
 ```
-dotnet run --project tools/StickmanBattles.Sim -c Release -- matrix 40   # weapon vs weapon win rates
-dotnet run --project tools/StickmanBattles.Sim -c Release -- stats 800   # king of the hill run
-dotnet run --project tools/StickmanBattles.Sim -c Release -- learn 3000  # learner vs non-learner
+dotnet run --project tools/StickmanBattles.Sim -c Release -- matrix 40          # weapon vs weapon win rates
+dotnet run --project tools/StickmanBattles.Sim -c Release -- stats 800          # king of the hill run
+dotnet run --project tools/StickmanBattles.Sim -c Release -- learn 3000         # learner vs non-learner
+dotnet run --project tools/StickmanBattles.Sim -c Release -- soak 60 Teams      # an hour with everything switched on
 ```
-
-### Ideas for later
-
-Multi-monitor support, more fighters with team colors, a weapon editor (JSON), sound effects,
-jumping and dropping onto windows, and a stats window showing what each fighter has learned.

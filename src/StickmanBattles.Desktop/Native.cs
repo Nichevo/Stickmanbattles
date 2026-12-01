@@ -177,4 +177,6 @@ internal static class Native
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] public static extern bool Shell_NotifyIcon(uint msg, ref NOTIFYICONDATA data);
     [DllImport("winmm.dll")] public static extern uint timeBeginPeriod(uint ms);
     [DllImport("winmm.dll")] public static extern uint timeEndPeriod(uint ms);
+    [DllImport("user32.dll")] public static extern short GetAsyncKeyState(int vk);
+    public const uint WM_LBUTTONDBLCLK = 0x0203;
 }

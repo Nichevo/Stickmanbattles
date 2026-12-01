@@ -9,8 +9,25 @@ public sealed class Projectile
     public float Knockback;
     public required Fighter Owner;
     public WeaponShape Kind;
+    public WeaponSpecial Special;
+    public float Fuse = -1;      // bombs: seconds left once resting on the ground
+    public float Spin;
     public bool Dead;
 }
+
+/// <summary>A lightning strike: a warning mark on the floor, then the bolt.</summary>
+public sealed class Strike
+{
+    public float X;
+    public float FloorY;         // height of the floor it hits
+    public float Timer;          // seconds until the bolt lands
+    public float BoltTime;       // seconds the bolt stays visible
+    public float Damage;
+    public required Fighter Owner;
+    public bool Fired;
+}
+
+public enum SoundKind { Swing, Hit, HeavyHit, Block, Parry, Kick, Shoot, Throw, Explosion, Zap, Fire, KO, Cheer, Jump, Land, Boss, Bell, Pickup, LevelUp }
 
 /// <summary>A weapon crate the player dropped. Whoever walks over it takes the weapon.</summary>
 public sealed class Pickup
@@ -19,6 +36,7 @@ public sealed class Pickup
     public float VY;
     public required Loadout Loadout;
     public float Life = 25;
+    public bool Dropped;      // fell from a knocked-out fighter rather than from the sky
     public bool Taken;
 }
 
