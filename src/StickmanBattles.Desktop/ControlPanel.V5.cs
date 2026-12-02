@@ -102,6 +102,50 @@ internal sealed partial class ControlPanel
         return t.ToString("d MMM");
     }
 
+    // ------------------------------------------------------------------ weapons and counters
+
+    private TabPage WeaponsTab()
+    {
+        var p = Page();
+        p.Controls.Add(Heading("Which weapon beats which"));
+        p.Controls.Add(Note("Melee weapons come in three kinds, and each has the edge on one other kind. A hit with the edge does extra damage "
+            + "and pops up \"counter!\". Over a fighter's head the weapon name is coloured by its kind, with a little ^ when it has the edge on whoever it's facing."));
+        foreach (var (a, b) in new[] { (WeaponClass.Heavy, WeaponClass.Blade), (WeaponClass.Reach, WeaponClass.Heavy), (WeaponClass.Blade, WeaponClass.Reach) })
+        {
+            var col = Game.ClassColor(a);
+            p.Controls.Add(new Label
+            {
+                AutoSize = true, MaximumSize = new Size(640, 0), Margin = new Padding(0, 3, 0, 0), ForeColor = Color.FromArgb(col.R, col.G, col.B),
+                Text = $"{char.ToUpper(Game.ClassName(a)[0])}{Game.ClassName(a)[1..]}s beat {Game.ClassName(b)}s: {Game.WhyBeats(a)}.",
+            });
+        }
+        p.Controls.Add(Note("Also: long weapons are best against riders, heavy weapons crack shields until they shatter, and a heavy blow can snap a light blade or staff. "
+            + "Shields are the answer to arrows and bullets."));
+        var list = new ListView { View = View.Details, FullRowSelect = true, Height = 300, Width = 680 };
+        foreach (var (h, w) in new[] { ("Weapon", 150), ("Kind", 110), ("Beats", 120), ("Weak against", 120), ("Notes", 170) }) list.Columns.Add(h, w);
+        WeaponClass[] melee = { WeaponClass.Blade, WeaponClass.Heavy, WeaponClass.Reach };
+        foreach (var w in Armory.Weapons.OrderBy(w => Game.ClassOf(w)).ThenBy(w => w.Name))
+        {
+            var c = Game.ClassOf(w);
+            string beats = melee.Where(o => Game.Beats(c, o)).Select(Game.ClassName).FirstOrDefault() ?? "";
+            string weak = melee.Where(o => Game.Beats(o, c)).Select(Game.ClassName).FirstOrDefault() ?? (c is WeaponClass.Ranged or WeaponClass.Magic ? "shields, and getting rushed" : "");
+            var notes = new List<string>();
+            if (c == WeaponClass.Heavy) notes.Add("splits shields");
+            if (c == WeaponClass.Reach) notes.Add("unhorses riders");
+            if (Game.Fragile(w)) notes.Add("can snap");
+            if (w.Special != WeaponSpecial.None) notes.Add(w.Special.ToString().ToLowerInvariant());
+            var col = Game.ClassColor(c);
+            list.Items.Add(new ListViewItem(new[] { w.Name, Game.ClassName(c), beats, weak, string.Join(", ", notes) }) { ForeColor = Color.FromArgb(col.R, col.G, col.B) });
+        }
+        p.Controls.Add(list);
+        p.Controls.Add(Heading("Kingdom landmarks"));
+        p.Controls.Add(Note("In teams mode, a team whose fort is a castle builds cottages, and then landmarks, faster when it's ahead. "
+            + "In 1 vs 1 the king's village grows with every challenger beaten. Raiders burn the newest landmark first."));
+        for (int i = 0; i < Game.LandmarkNames.Length; i++)
+            p.Controls.Add(new Label { AutoSize = true, Text = $"{i + 1}. {char.ToUpper(Game.LandmarkNames[i][2])}{Game.LandmarkNames[i][3..]}: {Game.LandmarkPerks[i]}", Margin = new Padding(0, 2, 0, 0) });
+        return new TabPage("Weapons") { Controls = { p } };
+    }
+
     // ------------------------------------------------------------------ family
 
     private readonly ListBox _families = new() { Width = 170, Height = 360 };

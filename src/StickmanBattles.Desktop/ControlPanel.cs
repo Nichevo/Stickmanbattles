@@ -105,6 +105,7 @@ internal sealed partial class ControlPanel : Form
         tabs.TabPages.Add(EventsTab());
         tabs.TabPages.Add(SoundTab());
         tabs.TabPages.Add(FightersTab());
+        tabs.TabPages.Add(WeaponsTab());
         tabs.TabPages.Add(FamilyTab());
         tabs.TabPages.Add(LegendsTab());
         tabs.TabPages.Add(BettingTab());

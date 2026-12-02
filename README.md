@@ -7,6 +7,8 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
+![Weapon counters, finishing blows and kingdoms with landmarks](docs/v52-counters.gif)
+
 ![Locked blades, shoves and a disarm](docs/v51-melee.gif)
 
 ![A highwayman villain and a bronze hoplite who came to help](docs/v5-legends.gif)
@@ -14,6 +16,19 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 ![A tank rolls in while a biplane drops bombs](docs/v5-tank.gif)
 
 ![The desktop kraken](docs/v5-kraken.gif)
+
+## New in v5.2
+
+* **Weapon counters you can see:** heavy weapons (axes, hammers, maces, flails, longswords) beat quick blades, long weapons
+  (spears, halberds, glaives, tridents, staffs, whips) beat heavy ones, and quick blades beat long weapons. A hit with the edge pops up
+  "counter!", the announcer says why the first time, weapon names over the fighters are coloured by kind with a ^ when they have the edge,
+  and a new **Weapons** tab lays it all out. Long weapons are also the answer to riders.
+* **Breaking things:** heavy weapons crack shields until they shatter, and a heavy blow can snap a light blade or staff.
+* **Kingdoms:** the team that's ahead builds faster. After a castle and six cottages come five landmarks, each with a perk:
+  blacksmith (+6% damage), chapel (heal between fights), training yard (+25% XP), watchtower (+15% damage defending the fort)
+  and great hall (8% less damage taken). The king's village in 1 vs 1 gets them too. Raiders burn the newest one first.
+* **Fighting:** fighters bounce in and out of range instead of standing still, run in to land a finishing blow on someone who's down,
+  and each kind of weapon has its own three-hit combo (slash, slash, thrust; chop, hook, whirlwind; jab, jab, sweep).
 
 ## New in v5.1
 
@@ -52,7 +67,7 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ## Run it
 
-1. Unzip `StickmanBattles-v5.1-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v5.2-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
 2. The settings window opens the first time. After that, **click the stickman icon in the system tray**

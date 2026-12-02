@@ -136,7 +136,7 @@ public sealed class Fighter
     {
         Chill = 0; ChillUntil = FrozenUntil = RootedUntil = BlindUntil = 0; SlowMul = 1;
         BurstLeft = 0; AmmoFor = null; ShrugUsed = false; ArmorWear = 0;
-        Binding = false; BindWith = null; KnockedDown = false; DroppedWeapon = null;
+        Binding = false; BindWith = null; KnockedDown = false; DroppedWeapon = null; ShieldWear = 0; Finisher = false; CounterNoted = null;
         FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; HealRetreats = 0; BaitUntil = 0;
         if (MechMax > 0) { Size = MechSize > 0 ? MechSize : 1; MechHp = MechMax = 0; }
     }
@@ -184,6 +184,10 @@ public sealed class Fighter
     public Fighter? BindWith;
     public bool KnockedDown;
     public Pickup? DroppedWeapon;
+    // v5.2
+    public float ShieldWear;          // 0 new, 1 shattered
+    public bool Finisher;             // this swing is a finishing blow on someone who's down
+    public WeaponDef? CounterNoted;   // already announced our edge over this weapon
     public bool Jeep;            // the mount is a jeep, not a horse
     public float MechHp, MechMax, MechSize, MechGun;   // in a mech suit (MechHp > 0)
     public const float SaddleHeight = 14;

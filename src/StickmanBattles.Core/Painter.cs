@@ -146,6 +146,7 @@ public static partial class Painter
         1 => (2.65f, 3.45f, 0.2f, 0.05f + MathF.Tau),           // flat cut: drawn back low, the blade arcs over and level
         2 => (1.5f, 2.5f, -1.25f, -1.7f),                       // rising cut: low behind, up through
         4 => (-2.3f, -2.6f, 0.9f + MathF.Tau, 0.7f + MathF.Tau), // whirlwind: a full overhead windmill
+        5 => (-2.5f, -2.9f, 1.25f, 1.5f),                       // finishing blow: high overhead, straight down at the ground
         _ => (-2.3f, -2.6f, 0.9f, 0.7f),                        // overhead chop
     };
 
@@ -258,6 +259,7 @@ public static partial class Painter
                     p.ArmFront = MathUtil.Lerp(idleA, wa, e); p.WeaponAng = MathUtil.Lerp(idleW, ww, e);
                     p.Lean = (v == 1 ? -0.2f : -0.12f) * e;
                     if (v == 2 || v == 4) p.Crouch = Math.Max(p.Crouch, 0.35f * e);
+                    if (v == 5) { p.Lean = -0.2f * e; p.Stance = 4; }
                 }
                 break;
             }
@@ -276,6 +278,7 @@ public static partial class Painter
                     p.Lean = (v == 2 ? 0.05f : 0.28f) * e; p.Lunge = v == 1 ? 0.5f * e : 0.3f * e;
                     if (v == 2) p.Crouch = 0.35f * (1 - e);
                     if (v == 4) p.Crouch = 0.3f;
+                    if (v == 5) { p.Crouch = 0.55f * e; p.Lean = 0.45f * e; p.Lunge = 0.6f * e; p.Stance = 5; }
                 }
                 break;
             }
@@ -898,7 +901,24 @@ public static partial class Painter
             float pulse = 0.5f + 0.5f * MathF.Sin(f.StateTime * 30);
             c.FillCircle(s.HandF, (6 + 4 * pulse) * k, new Rgba(255, 200, 40, (byte)(90 * alpha)));
         }
-        if (f.Shield != null) DrawShield(c, f.Shield, s.HandB, dir, f.Color, alpha, k, f.IsBoss || f.Legend != null || f.Record.Generation < 2 ? null : Game.CrestOf(f.Record, f.Color));
+        if (f.Shield != null)
+        {
+            DrawShield(c, f.Shield, s.HandB, dir, f.Color, alpha, k, f.IsBoss || f.Legend != null || f.Record.Generation < 2 ? null : Game.CrestOf(f.Record, f.Color));
+            if (f.ShieldWear > 0.3f)
+            {
+                // cracks spreading from the middle as it takes a beating
+                var crack = new Rgba(30, 20, 15, (byte)(200 * alpha));
+                var mid = s.HandB + new Vec2(dir * 3 * k, 0);
+                int n = f.ShieldWear > 0.75f ? 4 : f.ShieldWear > 0.5f ? 3 : 2;
+                for (int i = 0; i < n; i++)
+                {
+                    float a = i * 1.9f + 0.6f;
+                    var p1 = mid + new Vec2(MathF.Cos(a), MathF.Sin(a)) * 3.5f * k;
+                    var p2 = p1 + new Vec2(MathF.Cos(a + 0.5f), MathF.Sin(a + 0.5f)) * 3.5f * k;
+                    c.Line(mid, p1, crack, 0.8f * k); c.Line(p1, p2, crack, 0.7f * k);
+                }
+            }
+        }
     }
 
     private static Vec2 Knee(Vec2 hip, Vec2 foot, int dir, float seg)
@@ -2057,6 +2077,7 @@ public static partial class Painter
     {
         int n = g.HousesOf(team);
         if (n == 0) return;
+        for (int j = 0; j < g.LandmarksOf(team); j++) DrawLandmark(g, c, team, j, color);
         float gy = g.Ground;
         var wall = new Rgba(225, 205, 170, 235);
         var wallEdge = new Rgba(150, 120, 85, 235);
@@ -2539,7 +2560,16 @@ public static partial class Painter
             float sx = x - (stars - 1) * 4.5f;
             for (int i = 0; i < stars; i++) DrawStar(c, new Vec2(sx + i * 9, top - 8), 3.4f, Gold);
         }
-        c.Text(f.Loadout.Describe, new Vec2(x, top + 11), 7.5f, new Rgba(70, 70, 80), true);
+        var wc = Game.ClassOf(f.Weapon);
+        c.Text(f.Loadout.Describe, new Vec2(x, top + 11), 7.5f, f.Weapon.Shape == WeaponShape.Fists ? new Rgba(70, 70, 80) : Game.ClassColor(wc).Darker(0.85f), true);
+        if (f.Target is { Alive: true } foe && Game.Beats(wc, Game.ClassOf(foe.Weapon)) && Math.Abs(foe.X - f.X) < 400)
+        {
+            // a little "edge" chevron after the weapon name
+            float ex = x + f.Loadout.Describe.Length * 2.2f + 7, ey = top + 12;
+            var col = Game.ClassColor(wc);
+            c.Line(new Vec2(ex - 3, ey + 2), new Vec2(ex, ey - 2), col, 1.6f);
+            c.Line(new Vec2(ex, ey - 2), new Vec2(ex + 3, ey + 2), col, 1.6f);
+        }
         if (king)
         {
             var b = new Vec2(x, top - 7);

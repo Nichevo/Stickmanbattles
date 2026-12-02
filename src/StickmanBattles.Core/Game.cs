@@ -212,6 +212,7 @@ public sealed partial class Game
         UpdateForts(dt);
         UpdateWeather(dt);
         UpdateLoot(dt);
+        UpdateKingdomPerks(dt);
         UpdateMonsters(dt);
         UpdateBuilding(dt);
         UpdateChallenge(dt);
@@ -349,6 +350,7 @@ public sealed partial class Game
                         break;
                     }
                 }
+                if (TryFinisher(f, t)) break;
                 if (f.DecisionTimer <= 0) Decide(f, t);
                 if (f.State != FState.Idle || f.PendingBlock > 0) break;
                 MoveForAction(f, t);
@@ -598,6 +600,7 @@ public sealed partial class Game
                 break;
             case FAction.Hold:
                 if (f.Weapon.Ranged) TryTakeHighGround(f, t);
+                else Footwork(f, t);
                 break;
             case FAction.Retreat:
                 // Archers back off at full speed (and climb onto ledges to get away); melee fighters step back more carefully.
@@ -918,6 +921,7 @@ public sealed partial class Game
         f.Feinting = false;
         f.SiegeSwing = false;
         f.SwingVariant = PickSwing(f, kind);
+        f.Finisher = false;
         bool shot = f.Weapon.Ranged && kind is not (AttackKind.Kick or AttackKind.Bash);
         f.Stamina = Math.Max(0, f.Stamina - (shot ? 5 : StaminaCost(kind)));
         if (f.Exhausted) windupMul *= 1.3f;
@@ -966,11 +970,18 @@ public sealed partial class Game
         if (t.State is not (FState.Hurt or FState.Stunned) || Math.Abs(t.X - f.X) > f.Reach * 1.1f) return false;
         if (_rng.NextDouble() > 0.3 + 0.4 * f.Skill + (StyleOf(f) == FightStyle.Brawler ? 0.2 : 0)) return false;
         f.Combo++;
-        // a skilled fighter's third hit is a kick to send them flying
-        var next = f.Combo == 3 ? AttackKind.Kick : f.Combo == 2 && _rng.NextDouble() < 0.5 ? AttackKind.Heavy : AttackKind.Quick;
+        // each kind of weapon has its own string; brawlers finish with a kick to send them flying
+        if (f.Combo == 3 && StyleOf(f) == FightStyle.Brawler)
+        {
+            StartAttack(f, AttackKind.Kick, 0.7f);
+            AddText("3-hit combo!", new Vec2(f.X, Ground - f.Y - 112), 10, f.Color);
+            return true;
+        }
+        var (next, swing, name) = ComboStep(f, f.Combo);
         StartAttack(f, next, 0.7f);
+        f.SwingVariant = swing;
         if (f.Combo == 2) AddText("combo!", new Vec2(f.X, Ground - f.Y - 100), 9, f.Color);
-        if (f.Combo == 3) AddText("3-hit combo!", new Vec2(f.X, Ground - f.Y - 112), 10, f.Color);
+        if (f.Combo == 3) AddText(name ?? "3-hit combo!", new Vec2(f.X, Ground - f.Y - 112), 10, f.Color);
         return true;
     }
 }

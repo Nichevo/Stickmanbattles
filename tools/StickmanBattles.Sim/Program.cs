@@ -264,6 +264,7 @@ static void Soak(int minutes, string modeName)
     }
     Console.WriteLine("events per hour: " + string.Join(", ", Game.EventKinds.Select(k => $"{k.Key} {save.EventCounts.GetValueOrDefault(k.Key) * 60.0 / minutes:F1} (set {k.Rate(g.RateOf(k)):F1})")));
     Console.WriteLine($"ranged share {100.0 * rangedN / Math.Max(1, armedN):F0}% of fighters at any moment");
+    Console.WriteLine($"counters {g.Counters}, shields broken {g.ShieldsBroken}, weapons broken {g.WeaponsBroken}, finishing blows {g.Finishers}, landmarks {string.Join("/", save.Landmarks)}");
     Console.WriteLine($"clashes {g.Clashes}, knockdowns {g.Knockdowns}, disarms {g.Disarms}");
     Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
@@ -330,6 +331,7 @@ static void Show(string dir, string modeName, int count, int seed)
     if (Environment.GetEnvironmentVariable("CHEST") == "1") g.DropChest(g.Width / 2);
     if (Environment.GetEnvironmentVariable("STARTRAID") == "1") { g.StartButtonX = 60; g.StartStartRaid(); }
     if (Environment.GetEnvironmentVariable("HOUSES") is { } houses) save.VillageHouses = new[] { int.Parse(houses), int.Parse(houses) };
+    if (Environment.GetEnvironmentVariable("LANDMARKS") is { } lm) { save.Landmarks = new[] { int.Parse(lm), int.Parse(lm) }; save.FortLevels = new[] { 4, 4 }; }
     if (Environment.GetEnvironmentVariable("RAID") is { } raid) { for (float t = 0; t < 1; t += Dt) g.Update(Dt); g.StartRaid(int.Parse(raid)); }
     float step = float.Parse(Environment.GetEnvironmentVariable("STEP") ?? "2.5", CultureInfo.InvariantCulture);
     float warm = float.Parse(Environment.GetEnvironmentVariable("WARM") ?? "0", CultureInfo.InvariantCulture);

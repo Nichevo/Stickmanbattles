@@ -80,7 +80,8 @@ public sealed partial class Game
         var at = BindPoint(a, b);
         win.SetState(FState.Recover, 0.08f);
         double roll = _rng.NextDouble();
-        if (roll < 0.12 + win.Skill * 0.1 && lose.Weapon.Shape != WeaponShape.Fists)
+        if (MaybeBreakWeapon(win, lose, at, 0.4f)) lose.SetState(FState.Stunned, 0.5f);
+        else if (roll < 0.12 + win.Skill * 0.1 && lose.Weapon.Shape != WeaponShape.Fists)
         {
             lose.SetState(FState.Stunned, 0.55f);
             Disarm(lose, win);

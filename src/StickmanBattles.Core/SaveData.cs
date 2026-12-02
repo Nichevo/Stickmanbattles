@@ -127,6 +127,8 @@ public sealed class SaveData
     public int[] FortLevels { get; set; } = { 1, 1 };
     /// <summary>Houses in each team's village (grow once the fort is a castle; burned when a fort is sacked).</summary>
     public int[] VillageHouses { get; set; } = { 0, 0 };
+    /// <summary>Landmarks each team has built after its village (blacksmith, chapel, training yard, watchtower, great hall).</summary>
+    public int[] Landmarks { get; set; } = { 0, 0 };
     /// <summary>Today's challenge (see Game.Challenges).</summary>
     public string ChallengeDay { get; set; } = "";
     public string ChallengeKind { get; set; } = "";

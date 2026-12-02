@@ -50,8 +50,10 @@ public sealed partial class Game
             // Teams build between fights, and faster when they're winning.
             int kos = TeamKOs[fort.Team] - _fortKOs[fort.Team];
             _fortKOs[fort.Team] = TeamKOs[fort.Team];
-            fort.Progress += dt * 0.15f + kos * 8;
-            if (fort.Level == 4 && fort.Progress >= 160 && Settings.Villages) BuildHouse(fort);
+            // the team that's ahead builds faster
+            int lead = TeamKOs[fort.Team] - TeamKOs[1 - fort.Team];
+            fort.Progress += dt * 0.15f + kos * 8 * (1 + Math.Clamp(lead, 0, 20) * 0.04f);
+            if (fort.Level == 4 && fort.Progress >= (Save.VillageHouses.ElementAtOrDefault(fort.Team) >= MaxHouses ? 320 : 160) && Settings.Villages) BuildHouse(fort);
             if (fort.Level < 4 && fort.Progress >= 40 * fort.Level)
             {
                 fort.Progress = 0;

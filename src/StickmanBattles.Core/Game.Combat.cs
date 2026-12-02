@@ -304,6 +304,7 @@ public sealed partial class Game
         }
 
         def.LastHitBy = att;
+        bool finishing = att.Finisher && def.KnockedDown && !isProjectile;
         bool facingAttacker = def.Facing == -dir;
         bool blocked = false;
         if (def.State == FState.Block && facingAttacker)
@@ -328,6 +329,9 @@ public sealed partial class Game
                     att.Combo = 0;
                     att.KX = -dir * 160;
                 }
+                if (!isProjectile && def.Shield != null && ClassOf(att.Weapon) == WeaponClass.Heavy) WearShield(att, def, dmg * 0.4f, false, hitPoint);
+                // parrying an axe with a rapier is brave, and sometimes the rapier doesn't survive it
+                else if (!isProjectile && def.Shield == null && MaybeBreakWeapon(att, def, hitPoint, 0.1f)) { def.SetState(FState.Stunned, 0.4f); return HitResult.Blocked; }
                 def.Record.Parries++;
                 GainXp(def, 2);
                 def.Reward(0.6); att.Reward(-0.5);
@@ -343,6 +347,7 @@ public sealed partial class Game
 
             if (spec.BreaksGuard)
             {
+                if (def.Shield != null) WearShield(att, def, dmg, isProjectile, hitPoint);
                 dmg *= 0.5f;
                 def.SetState(spec.Stun > 0 ? FState.Stunned : FState.Hurt, Math.Max(0.35f, spec.Stun));
                 AddText("guard break", hitPoint + new Vec2(0, -20), 9, new Rgba(200, 90, 20));
@@ -357,6 +362,8 @@ public sealed partial class Game
             else
             {
                 blocked = true;
+                if (def.Shield != null) WearShield(att, def, dmg, isProjectile, hitPoint);
+                else if (!isProjectile && MaybeBreakWeapon(att, def, hitPoint, 0.12f)) def.SetState(FState.Stunned, 0.45f);
                 float red = isProjectile
                     ? (def.Shield?.ProjectileBlock ?? def.Weapon.BlockReduction * 0.8f)
                     : (def.Shield?.BlockReduction ?? def.Weapon.BlockReduction);
@@ -397,6 +404,14 @@ public sealed partial class Game
         }
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
+        dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def);
+        if (finishing)
+        {
+            Finishers++;
+            dmg *= 1.25f;
+            AddText("finishing blow!", hitPoint + new Vec2(0, -44), 11, att.Color);
+            ShakeScreen(0.15f);
+        }
         if (def.GearSet == GearSets.Rune && (att.Weapon.Magic || att.Weapon.Enchanted) && att.Attack is not (AttackKind.Kick or AttackKind.Bash)) dmg *= 0.6f;
         if (def.GearSet == GearSets.Starsteel && (proj is { Bullet: true } || proj?.Kind is WeaponShape.LaserPistol or WeaponShape.LaserRifle)) dmg *= 0.65f;
         if (IsTank(def)) dmg *= TankArmor(att, def, isProjectile, proj, hitPoint);
@@ -567,6 +582,7 @@ public sealed partial class Game
     private void GainXp(Fighter f, int amount)
     {
         if (f.IsBoss || amount <= 0) return;
+        if (PerksOf(f) >= 3) amount = (int)MathF.Ceiling(amount * 1.25f);
         int before = f.Level;
         f.Record.Xp += amount;
         if (f.Level <= before) return;
