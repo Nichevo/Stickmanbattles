@@ -139,7 +139,8 @@ public sealed partial class Game
         foreach (var r in Save.Fighters.Values)
             if (r.WeaponStats.TryGetValue(key, out var s)) { gw += s[0]; gl += s[1]; }
         float all = Rate(gw / 4, gl / 4);
-        return 0.5f * mine + 0.5f * all + (l.Shield != null ? 0.03f : 0);
+        // they'd rather get stuck in than stand off and plink
+        return 0.5f * mine + 0.5f * all + (l.Shield != null ? 0.03f : 0) - (l.Weapon.Ranged ? 0.1f : 0);
     }
 
     /// <summary>Decide whether to break off and go grab a weapon lying nearby.</summary>

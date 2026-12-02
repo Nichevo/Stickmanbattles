@@ -219,6 +219,13 @@ public static partial class Painter
             case FState.Recover when kick:
                 p.Kick = 1 - MathUtil.EaseOut(t); p.Lean = -0.3f * (1 - t); break;
 
+            // no shield: ram the butt of the gun (or the staff) into them
+            case FState.Windup when f.Attack == AttackKind.Bash && f.Shield == null:
+                p.ArmFront = MathUtil.Lerp(idleA, 1.2f, MathUtil.EaseOut(t)); p.WeaponAng = MathUtil.Lerp(idleW, 0.2f, MathUtil.EaseOut(t)); p.Lean = -0.15f; break;
+            case FState.Strike when f.Attack == AttackKind.Bash && f.Shield == null:
+                p.ArmFront = MathUtil.Lerp(1.2f, -0.6f, MathUtil.EaseOut(t)); p.WeaponAng = MathUtil.Lerp(0.2f, -0.9f, MathUtil.EaseOut(t)); p.Lean = 0.35f; p.Lunge = MathUtil.EaseOut(t); break;
+            case FState.Recover when f.Attack == AttackKind.Bash && f.Shield == null:
+                p.ArmFront = MathUtil.Lerp(-0.6f, idleA, MathUtil.EaseOut(t)); p.WeaponAng = MathUtil.Lerp(-0.9f, idleW, MathUtil.EaseOut(t)); p.Lean = 0.35f * (1 - t); p.Lunge = 1 - t; break;
             case FState.Windup when f.Attack == AttackKind.Bash:
                 p.ArmBack = MathUtil.Lerp(0.75f, 1.7f, MathUtil.EaseOut(t)); p.Lean = -0.1f; break;
             case FState.Strike when f.Attack == AttackKind.Bash:
@@ -325,6 +332,22 @@ public static partial class Painter
                 p.BodyRot = -f.Facing * MathF.PI / 2 * MathUtil.EaseOut(f.DeathTime * 2.5f);
                 p.RotAboutFeet = true; p.ArmFront = 1.6f; p.WeaponAng = 1.8f; p.ArmBack = -2.4f;
                 break;
+        }
+        if (f.Binding && f.State == FState.Block)
+        {
+            // blades locked: both lean in, weapons crossed high, legs braced, shaking with the strain
+            float strain = MathF.Sin(g.Time * 31 + f.X) * 0.05f;
+            p.ArmFront = -0.75f + strain; p.WeaponAng = -1.25f + strain; p.Lean = 0.32f + strain; p.Crouch = 0.35f; p.Stance = 6; p.Lunge = 0.35f;
+            if (f.Shield == null && !w.TwoHanded) p.ArmBack = -0.5f;   // free hand on the blade's back
+        }
+        else if (f.KnockedDown && f.State == FState.Stunned)
+        {
+            // flat on the back, then a scramble back up
+            float down = MathUtil.Clamp01(f.StateTime / 0.18f);
+            float up = MathUtil.Clamp01((t - 0.62f) / 0.38f);
+            p.BodyRot = -f.Facing * MathF.PI / 2 * MathUtil.EaseOut(down) * (1 - MathUtil.EaseOut(up));
+            p.RotAboutFeet = true; p.Crouch = 0.5f * up + 0.2f; p.ArmFront = 1.3f - up; p.WeaponAng = 1.4f - 2.2f * up; p.ArmBack = -2.0f + 2.6f * up;
+            p.Tuck = 0.25f * (1 - up);
         }
         if (f.Alien == AlienKind.Raptor && f.State != FState.Dead) p.Lean += 0.55f;
         else if (f.Alien == AlienKind.Bug && f.State != FState.Dead) p.Lean += 0.25f;

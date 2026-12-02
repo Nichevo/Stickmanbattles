@@ -7,11 +7,22 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
+![Locked blades, shoves and a disarm](docs/v51-melee.gif)
+
 ![A highwayman villain and a bronze hoplite who came to help](docs/v5-legends.gif)
 
 ![A tank rolls in while a biplane drops bombs](docs/v5-tank.gif)
 
 ![The desktop kraken](docs/v5-kraken.gif)
+
+## New in v5.1
+
+* **Proper sword fights:** blades that meet lock together, and the stronger fighter wins the shove, lands a pommel strike or a headbutt,
+  or twists the weapon right out of the other's hand. A clean parry can disarm too. Disarmed fighters fight with their fists while they
+  scramble to get it back, and anyone else can grab it first. Big heavy blows knock people flat, and they have to get back up.
+* **Fewer ranged weapons:** about one fighter in five carries a ranged weapon now (fewer still when the other side already has one),
+  and fighters would rather pick up a melee weapon. Daggers, shadow daggers and the drum SMG are toned down.
+* **New defaults:** war dogs are off, and every extra event and feature is on. Your saved settings are brought up to this once.
 
 ## New in v5
 
@@ -41,7 +52,7 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ## Run it
 
-1. Unzip `StickmanBattles-v5-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
+1. Unzip `StickmanBattles-v5.1-win-x64.zip` anywhere and double-click `StickmanBattles.exe`.
    Nothing to install. If Windows SmartScreen warns about an unknown publisher, click
    **More info → Run anyway** (the exe isn't code-signed).
 2. The settings window opens the first time. After that, **click the stickman icon in the system tray**

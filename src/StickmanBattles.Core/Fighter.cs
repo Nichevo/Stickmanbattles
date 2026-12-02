@@ -136,6 +136,7 @@ public sealed class Fighter
     {
         Chill = 0; ChillUntil = FrozenUntil = RootedUntil = BlindUntil = 0; SlowMul = 1;
         BurstLeft = 0; AmmoFor = null; ShrugUsed = false; ArmorWear = 0;
+        Binding = false; BindWith = null; KnockedDown = false; DroppedWeapon = null;
         FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; HealRetreats = 0; BaitUntil = 0;
         if (MechMax > 0) { Size = MechSize > 0 ? MechSize : 1; MechHp = MechMax = 0; }
     }
@@ -178,6 +179,11 @@ public sealed class Fighter
     public Fighter? Grabbed;          // kraken: who this tentacle is holding
     public float SlamX;
     public int BossSide = -1;         // boss wars: which side this boss is on
+    // v5.1 melee: locked blades, knockdowns, disarms
+    public bool Binding;
+    public Fighter? BindWith;
+    public bool KnockedDown;
+    public Pickup? DroppedWeapon;
     public bool Jeep;            // the mount is a jeep, not a horse
     public float MechHp, MechMax, MechSize, MechGun;   // in a mech suit (MechHp > 0)
     public const float SaddleHeight = 14;
@@ -192,7 +198,7 @@ public sealed class Fighter
             AttackKind.Heavy => new(w.Windup * 1.7f, w.Active * 1.2f, w.Recovery * 1.3f, w.Damage * 1.7f, w.Knockback * 1.6f, w.Reach * 1.05f * r, w.GuardBreak + 0.3f, false, true, 0),
             AttackKind.Leap => new(0.16f, w.Active, w.Recovery * 1.4f, w.Damage * 1.35f, w.Knockback * 1.3f, w.Reach * 0.95f * r, w.GuardBreak + 0.15f, false, true, 0),
             AttackKind.Kick => new(0.14f, 0.1f, 0.22f, 5, 220, KickReach * r, 0, true, false, 0),
-            AttackKind.Bash => new(0.15f, 0.1f, 0.25f, 4, 180, 38 * r, 0, true, false, 0.5f),
+            AttackKind.Bash => new(0.15f, 0.1f, 0.25f, Shield == null && w.Ranged ? 7 : 4, 180, 38 * r, 0, true, false, 0.5f),
             _ => new(w.Windup, w.Active, w.Recovery, w.Damage, w.Knockback, w.Reach * r, w.GuardBreak, false, true, 0),
         };
     }
@@ -206,6 +212,8 @@ public sealed class Fighter
 
     public void SetState(FState s, float dur = 0)
     {
+        if (Binding && s != FState.Block) { Binding = false; if (BindWith is { Binding: true } o && o.BindWith == this) { o.Binding = false; o.BindWith = null; } BindWith = null; }
+        KnockedDown = false;
         State = s;
         StateTime = 0;
         StateDur = dur;

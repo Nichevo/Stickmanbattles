@@ -394,6 +394,7 @@ public sealed partial class Game
                 break;
 
             case FState.Block:
+                if (f.Binding) { UpdateBind(f, dt); if (f.Binding || f.State != FState.Block) break; }
                 // With a shield up you can keep pushing toward an archer.
                 if (f.Shield != null && t != null && t.Weapon.Ranged && Math.Abs(t.X - f.X) > 40)
                     f.WalkVX = f.Facing * f.WalkSpeed * 0.5f;
@@ -729,6 +730,7 @@ public sealed partial class Game
         valid[(int)FAction.Quick] = ranged ? f.Loaded && f.Weapon.Special is not (WeaponSpecial.Lightning or WeaponSpecial.Meteor) && (maxR <= 0 || d < maxR) : sameLevel && d <= reach * 0.95f;
         valid[(int)FAction.Heavy] = ranged ? f.Loaded && (maxR <= 0 || d < maxR) : sameLevel && d <= reach * 1.08f && f.Stamina >= StaminaCost(AttackKind.Heavy);
         valid[(int)FAction.Kick] = sameLevel && d <= Fighter.KickReach * f.Size + 4;
+        // a shield bash
         valid[(int)FAction.Bash] = sameLevel && f.Shield != null && d <= 42 * f.Size;
         valid[(int)FAction.Block] = true;
         // Against a wall the only way out is a (rare) roll past them; otherwise a quick backstep.

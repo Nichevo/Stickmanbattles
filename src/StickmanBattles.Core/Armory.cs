@@ -6,7 +6,9 @@ public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer,
     // v5 magic set
     FrostBlade, StormHammer, VineWhip, SunSpear, ShadowDaggers, MeteorStaff,
     // v5 eras pack
-    BoltRifle, TrenchClub, StickGrenade, DrumSmg, Flamethrower, Bazooka, ModernRifle, Baton, ServicePistol }
+    BoltRifle, TrenchClub, StickGrenade, DrumSmg, Flamethrower, Bazooka, ModernRifle, Baton, ServicePistol,
+    // bare hands (after being disarmed; never handed out at random)
+    Fists }
 
 /// <summary>Extra behaviour for some weapons.</summary>
 public enum WeaponSpecial { None, Explode, Burn, Lightning, Heal, Necro, Frost, Chain, Root, Blind, Shadow, Meteor }
@@ -36,7 +38,7 @@ public sealed record WeaponDef(
     /// <summary>Fires bullets.</summary>
     public bool Gun => Shape is WeaponShape.BoltRifle or WeaponShape.DrumSmg or WeaponShape.ModernRifle or WeaponShape.ServicePistol;
     public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling or WeaponShape.SunSpear or WeaponShape.StickGrenade;
-    public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident;
+    public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident or WeaponShape.Fists;
     /// <summary>Long-hafted weapons held with both hands apart.</summary>
     /// <summary>The sci-fi set: glowing blades and laser guns (can be switched off).</summary>
     public bool SciFi => Shape is WeaponShape.PlasmaBlade or WeaponShape.PlasmaStaff or WeaponShape.LaserPistol or WeaponShape.LaserRifle;
@@ -58,10 +60,13 @@ public sealed record Loadout(WeaponDef Weapon, ShieldDef? Shield)
 /// <summary>All weapons and shields. Add a line here to add a new one.</summary>
 public static class Armory
 {
+    /// <summary>What a disarmed fighter fights with until it gets its weapon back.</summary>
+    public static readonly WeaponDef Fists = new("Fists", WeaponShape.Fists, 34, 6, 0.12f, 0.08f, 0.16f, 90, 1.15f, false, 0.15f);
+
     public static readonly List<WeaponDef> Weapons = new()
     {
         //            name         shape                   reach dmg  windup active recov  knock speed 2H     block  guardBreak
-        new("Dagger",     WeaponShape.Dagger,     44, 11,  0.14f, 0.08f, 0.14f,  60, 1.25f, false, 0.35f),
+        new("Dagger",     WeaponShape.Dagger,     44, 10,  0.14f, 0.08f, 0.14f,  60, 1.25f, false, 0.35f),
         new("Sword",      WeaponShape.Sword,      58, 14,  0.28f, 0.10f, 0.28f, 110, 1.00f, false, 0.55f),
         new("Longsword",  WeaponShape.Longsword,  72, 18,  0.38f, 0.12f, 0.38f, 160, 0.92f, true,  0.65f),
         new("Mace",       WeaponShape.Mace,       54, 20,  0.34f, 0.10f, 0.34f, 150, 0.95f, false, 0.45f, 0.35f),
@@ -120,7 +125,7 @@ public static class Armory
         new("Vine whip", WeaponShape.VineWhip, 106, 11, 0.26f, 0.12f, 0.28f, 60, 1.05f, false, 0.15f, Special: WeaponSpecial.Root),
         new("Sun spear", WeaponShape.SunSpear, 40, 14, 0.30f, 0.05f, 0.22f, 140, 0.95f, false, 0.25f,
             Ranged: true, ProjectileSpeed: 560, ReloadTime: 1.8f, ProjectileGravity: 280, Special: WeaponSpecial.Blind),
-        new("Shadow daggers", WeaponShape.ShadowDaggers, 46, 10, 0.13f, 0.08f, 0.14f, 60, 1.25f, false, 0.30f, Special: WeaponSpecial.Shadow),
+        new("Shadow daggers", WeaponShape.ShadowDaggers, 46, 8, 0.13f, 0.08f, 0.14f, 60, 1.25f, false, 0.30f, Special: WeaponSpecial.Shadow),
         new("Meteor staff", WeaponShape.MeteorStaff, 40, 30, 0.45f, 0.05f, 0.25f, 200, 1.00f, true, 0.30f,
             Ranged: true, ProjectileSpeed: 1, ReloadTime: 2.6f, ProjectileGravity: 0, Special: WeaponSpecial.Meteor),
 
@@ -130,7 +135,7 @@ public static class Armory
         new("Trench club", WeaponShape.TrenchClub, 50, 16, 0.26f, 0.10f, 0.28f, 130, 1.05f, false, 0.35f, 0.30f),
         new("Stick grenades", WeaponShape.StickGrenade, 40, 22, 0.32f, 0.05f, 0.25f, 260, 0.95f, false, 0.20f,
             Ranged: true, ProjectileSpeed: 380, ReloadTime: 2.6f, ProjectileGravity: 620, Special: WeaponSpecial.Explode),
-        new("Drum SMG", WeaponShape.DrumSmg, 40, 3, 0.22f, 0.05f, 0.18f, 30, 1.00f, true, 0.20f,
+        new("Drum SMG", WeaponShape.DrumSmg, 40, 2.6f, 0.22f, 0.05f, 0.18f, 30, 1.00f, true, 0.20f,
             Ranged: true, ProjectileSpeed: 1300, ReloadTime: 1.4f, ProjectileGravity: 0, Mag: 30, MagReload: 3.6f, Burst: 5, BurstGap: 0.07f, Spread: 38),
         new("Flamethrower", WeaponShape.Flamethrower, 40, 2.2f, 0.20f, 0.05f, 0.20f, 20, 0.90f, true, 0.20f,
             Ranged: true, ProjectileSpeed: 300, ReloadTime: 0.6f, ProjectileGravity: -60, Special: WeaponSpecial.Burn, Mag: 36, MagReload: 3.0f, Burst: 6, BurstGap: 0.05f, Life: 0.5f, Spread: 60),
@@ -155,11 +160,15 @@ public static class Armory
     public const float ShieldChance = 0.6f;
 
     /// <summary>Random loadout, with a different weapon from the previous one when possible.</summary>
-    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true, bool enchanted = true, bool eras = true)
+    /// <summary>How likely a ranged weapon is, compared with a melee one (most fights should be up close).</summary>
+    public const float RangedWeight = 0.25f;
+
+    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true, bool enchanted = true, bool eras = true, float rangedWeight = RangedWeight)
     {
         for (int i = 0; i < 30; i++)
         {
             var w = Weapons[rng.Next(Weapons.Count)];
+            if (w.Ranged && rng.NextDouble() > rangedWeight) continue;
             if (w.SciFi && !sciFi || w.Enchanted && !enchanted || w.Era && !eras) continue;
             if (previous is not null && previous.Weapon == w && Weapons.Count > 1) continue;
             ShieldDef? s = null;

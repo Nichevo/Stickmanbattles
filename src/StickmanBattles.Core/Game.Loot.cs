@@ -42,7 +42,7 @@ public sealed partial class Game
         var locked = GearCatalog.All.Where(g => !f.Record.Owned.Contains(g.Id)).ToList();
         if (roll < 0.35)
         {
-            var w = Armory.Weapons[_rng.Next(Armory.Weapons.Count)];
+            var w = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras).Weapon;
             f.Loadout = new Loadout(Golden(w), w.TwoHanded ? null : f.Shield);
             f.Loaded = true;
             prize = f.Weapon.Name.ToLowerInvariant();

@@ -117,11 +117,13 @@ public sealed partial class Game
             {
                 if (!f.Targetable || f.IsBoss || Math.Abs(f.X - p.Pos.X) > 14 || Math.Abs(f.Y - height) > 20) continue;
                 if (f.State is FState.Windup or FState.Strike or FState.Leap) continue;
+                if (p.Owner != null && f != p.Owner && Time < p.OwnerOnlyUntil && f.Weapon.Shape != WeaponShape.Fists) continue;
                 p.Taken = true;
                 if (p.Chest) { OpenChest(f, p); break; }
                 if (p.Food) { EatFood(f, p); break; }
                 f.Loadout = p.Loadout;
                 f.Loaded = true;
+                if (p.Owner == f) { f.DroppedWeapon = null; Say(f, "Mine!", 0.5f); }
                 AddText($"{f.Shown} grabs the {p.Loadout.Describe}!", new Vec2(f.X, Ground - f.Y - 125), 10, f.Color, life: 1.8f);
                 Sparks(new Vec2(p.Pos.X, p.Pos.Y - 3), new Rgba(255, 220, 90), 10);
                 Emit(SoundKind.Pickup, 0.5f, f.X);

@@ -251,8 +251,8 @@ public sealed class Settings
     [JsonConverter(typeof(JsonStringEnumConverter))] public EventRate Tournaments { get; set; } = EventRate.Normal;
     public bool LevelBonuses { get; set; } = true;
     public bool FallDamage { get; set; } = true;
-    /// <summary>Fighters sometimes bring a war dog along.</summary>
-    public bool Companions { get; set; } = true;
+    /// <summary>Fighters sometimes bring a war dog along (off by default since v5.1).</summary>
+    public bool Companions { get; set; } = false;
     /// <summary>Birds and rabbits wander through and scatter.</summary>
     public bool Critters { get; set; } = true;
     public int Fps { get; set; } = 60;
@@ -272,14 +272,43 @@ public sealed class Settings
     public bool SoundOn { get; set; } = true;
     public float Volume { get; set; } = 0.2f;
 
+    /// <summary>Which version's defaults these settings have been brought up to.</summary>
+    public int SettingsVersion { get; set; } = CurrentVersion;
+    public const int CurrentVersion = 51;
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
+
+    /// <summary>
+    /// v5.1: war dogs off, and every extra event and feature switched on (anything set to Off goes back to its normal rate).
+    /// Runs once on settings saved by an older version.
+    /// </summary>
+    public void Upgrade()
+    {
+        if (SettingsVersion >= CurrentVersion) return;
+        Companions = false;
+        Legends = Eras = Enchanted = SciFi = Aliens = Mounts = Magic = LootChests = TaskbarEvents = Villages = true;
+        SiegeWeapons = Building = Forts = DailyChallenges = Dynasties = true;
+        if (Bosses == EventRate.Off) Bosses = EventRate.Normal;
+        if (Tournaments == EventRate.Off) Tournaments = EventRate.Normal;
+        if (WorldEvents == EventRate.Off) WorldEvents = EventRate.Normal;
+        foreach (var k in EventRates.Where(kv => kv.Value == nameof(EventRate.Off)).Select(kv => kv.Key).ToList()) EventRates.Remove(k);
+        SettingsVersion = CurrentVersion;
+    }
 
     public static Settings LoadOrCreate(string path)
     {
         try
         {
             if (File.Exists(path))
-                return JsonSerializer.Deserialize<Settings>(File.ReadAllText(path), Options) ?? new Settings();
+            {
+                var text = File.ReadAllText(path);
+                var s = JsonSerializer.Deserialize<Settings>(text, Options) ?? new Settings();
+                // settings from before v5.1 don't have a version yet
+                using (var doc = JsonDocument.Parse(text))
+                    if (!doc.RootElement.TryGetProperty(nameof(SettingsVersion), out _)) s.SettingsVersion = 0;
+                if (s.SettingsVersion < CurrentVersion) { s.Upgrade(); s.Save(path); }
+                return s;
+            }
             File.WriteAllText(path, JsonSerializer.Serialize(new Settings(), Options));
         }
         catch { }

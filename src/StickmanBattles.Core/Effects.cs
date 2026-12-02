@@ -47,6 +47,8 @@ public sealed class Pickup
     public bool Chest;        // a treasure chest: the prize is decided when it's opened
     public bool Food;         // a snack dropped by the god hand: heals whoever eats it
     public bool Taken;
+    public Fighter? Owner;    // knocked out of this fighter's hand: others leave it for a moment
+    public float OwnerOnlyUntil;
 }
 
 public sealed class StuckProjectile

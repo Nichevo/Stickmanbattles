@@ -20,6 +20,7 @@ public sealed partial class Game
             float bodies = 8 * (o.Size - 1); // big targets are easier to reach
             if (Math.Abs(dx) > spec.Reach + 8 + bodies || Math.Abs(o.Y - f.Y) > 30 * Math.Max(f.Size, o.Size)) continue;
             f.HitLanded = true;
+            if (TryClash(f, o)) return;
             if (f.BlindUntil > Time && _rng.NextDouble() < 0.45) { AddText("miss", new Vec2(o.X, Ground - o.Y - 70 * o.Size), 9, new Rgba(120, 120, 120)); continue; }
             var r = Resolve(f, o, spec, isProjectile: false, dir: f.Facing);
             if (r == HitResult.Hit && !f.IsKick) ApplySpecial(f, o, f.Weapon.Special, spec.Damage);
@@ -311,6 +312,13 @@ public sealed partial class Game
             float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0) + (def.GearSet == GearSets.Samurai ? 0.03f : 0) + ((def.G?.Reflex ?? 1f) - 1f) * 0.2f + (def.G?.Gifts.Contains("Cat reflexes") == true ? 0.02f : 0);
             if (isProjectile && def.Shield == null) window *= 0.5f;
             if (!isProjectile) window *= att.Weapon.ParryMul; // flails swing around a guard
+            if (spec.Parryable && def.StateTime <= window && !isProjectile && MeleeSwing(att) && !def.Weapon.Ranged && def.Weapon.Shape != WeaponShape.Fists
+                && !def.IsBoss && def.Horse == null && _rng.NextDouble() < 0.3)
+            {
+                // caught it on the blade, but not cleanly: now they're locked together
+                StartBind(att, def);
+                return HitResult.Blocked;
+            }
             if (spec.Parryable && def.StateTime <= window)
             {
                 // Parry! The attacker is left open for a riposte.
@@ -326,6 +334,8 @@ public sealed partial class Game
                 def.SetState(FState.Recover, 0.06f);
                 Challenge("parry", def);
                 AddText(isProjectile ? "DEFLECT!" : "PARRY!", hitPoint + new Vec2(0, -24), 13, new Rgba(240, 190, 20));
+                // a really clean parry can twist the weapon right out of their hand
+                if (!isProjectile && !att.Weapon.Ranged && att.Attack is not (AttackKind.Kick or AttackKind.Bash) && _rng.NextDouble() < 0.03 + def.Skill * 0.07) Disarm(att, def);
                 Sparks(hitPoint, new Rgba(255, 220, 60), 14);
                 Emit(SoundKind.Parry, 0.7f, def.X);
                 return HitResult.Parried;
@@ -337,6 +347,12 @@ public sealed partial class Game
                 def.SetState(spec.Stun > 0 ? FState.Stunned : FState.Hurt, Math.Max(0.35f, spec.Stun));
                 AddText("guard break", hitPoint + new Vec2(0, -20), 9, new Rgba(200, 90, 20));
                 Emit(SoundKind.Kick, 0.6f, def.X);
+            }
+            else if (!isProjectile && MeleeSwing(att) && !def.Weapon.Ranged && def.Weapon.Shape != WeaponShape.Fists && !def.IsBoss && def.Horse == null && _rng.NextDouble() < 0.3)
+            {
+                // blade meets blade and they lock up
+                StartBind(att, def);
+                return HitResult.Blocked;
             }
             else
             {
@@ -375,6 +391,7 @@ public sealed partial class Game
             }
             else if (spec.Stun > 0) def.SetState(FState.Stunned, spec.Stun * (def.G?.Gifts.Contains("Thick skull") == true ? 0.7f : 1f));
             else def.SetState(FState.Hurt, dmg > 20 ? 0.4f : spec.BreaksGuard ? 0.3f : 0.25f);
+            if (!isProjectile) MaybeKnockDown(att, def, spec, dmg, kb);
             def.PendingBlock = 0;
             Sparks(hitPoint, def.Color, dmg > 20 ? 18 : 10);
         }
@@ -570,7 +587,8 @@ public sealed partial class Game
 
     private void Respawn(Fighter f)
     {
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras);
+        bool foesShoot = Fighters.Any(o => o != f && o.Alive && !o.IsBoss && Enemies(f, o) && o.Weapon.Ranged);
+        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras, foesShoot ? 0.1f : Armory.RangedWeight);
         f.Hp = f.MaxHp;
         f.Loaded = true;
         f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;
