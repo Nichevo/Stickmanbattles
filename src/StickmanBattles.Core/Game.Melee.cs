@@ -26,7 +26,9 @@ public sealed partial class Game
     private void StartBind(Fighter a, Fighter b)
     {
         Clashes++;
-        float dur = _rng.Range(0.55f, 1.0f);
+        float dur = _rng.Range(0.8f, 1.4f);
+        float phase = _rng.Range(0f, 6.28f);
+        a.BindPhase = b.BindPhase = phase;
         foreach (var (x, y) in new[] { (a, b), (b, a) })
         {
             x.FlushDecisions(Learning);
@@ -56,7 +58,9 @@ public sealed partial class Game
         float want = Math.Clamp((f.Weapon.Reach + o.Weapon.Reach) * 0.33f * f.Size, 26, 46);
         float gap = Math.Abs(o.X - f.X);
         f.WalkVX = 0;
-        f.KX = (gap - want) * 4 * Math.Sign(o.X - f.X) + _rng.Range(-30f, 30f);
+        // the pair sways back and forth together as first one, then the other, gets the upper hand
+        float sway = MathF.Sin(f.StateTime * 4.2f + f.BindPhase) * 70;
+        f.KX = (gap - want) * 4 * Math.Sign(o.X - f.X) + sway + _rng.Range(-20f, 20f);
         f.Stamina = Math.Max(0, f.Stamina - dt * 8);
         if (_rng.NextDouble() < dt * 10) Sparks(BindPoint(f, o), new Rgba(255, 220, 140), 2, 0.6f);
         // the first of the pair to run out of time settles it for both

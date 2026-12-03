@@ -7,6 +7,8 @@ so you can keep working while they brawl.
 King of the hill: when a fighter is knocked out, it comes back from the screen edge with a new random weapon
 (and maybe a shield, and maybe a war dog) and takes on the king again. Every king's reign is recorded.
 
+![Team fights pair off into duels](docs/v6-duels.gif)
+
 ![Weapon counters, finishing blows and kingdoms with landmarks](docs/v52-counters.gif)
 
 ![Locked blades, shoves and a disarm](docs/v51-melee.gif)
@@ -16,6 +18,23 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 ![A tank rolls in while a biplane drops bombs](docs/v5-tank.gif)
 
 ![The desktop kraken](docs/v5-kraken.gif)
+
+## New in v6.0 (part 1: the fighting)
+
+* **Duels, not pile-ons:** in team fights each fighter picks an enemy nobody on their team is already fighting, so a 2 v 2 becomes
+  two one-on-one duels. They only double up to save a teammate who's about to go down, or now and then for drama.
+* **Back and forth:** three hits in a row can leave the attacker **winded** (slow to wind up) while the other fighter **fights back**
+  with a burst of strength. Anyone nearly beaten may find a **second wind** (once a life). Heavy blows shove harder, being pinned
+  against the screen edge hurts more, and locked blades last longer and sway back and forth. A win from below 30% health is a **comeback!**
+* **Injuries:** a hard blow can hurt a leg (a limp, slower walking, no rolls or leaps) or an arm (slower swings, weaker blows, or a dropped
+  shield). Bandages show where. They heal in about a minute, or on respawn.
+* **Breaking things for real:** weapons now wear down when they block and show cracks; shields wear about three and a half times faster.
+  Expect a shield to shatter about once a minute and a weapon to snap every couple of minutes in a busy team fight, with a short freeze,
+  flying pieces and a screen shake.
+* **Smarter:** fighters go after weapons that beat what their enemy holds, long weapons keep enemies at the tip, quick blades slip inside
+  a long weapon's reach, and heavy weapons wait for an opening and then step in.
+* **Fewer critters:** birds and cats come about half as often, at most two at once, and leave sooner. Tick "Lots of critters" to get the old amount.
+* New settings: **Lots of critters**, **Injuries**, **Team fights pair off into one-on-one duels**.
 
 ## New in v5.2
 

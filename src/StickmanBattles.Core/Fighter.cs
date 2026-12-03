@@ -138,6 +138,7 @@ public sealed class Fighter
         BurstLeft = 0; AmmoFor = null; ShrugUsed = false; ArmorWear = 0;
         Binding = false; BindWith = null; KnockedDown = false; DroppedWeapon = null; ShieldWear = 0; Finisher = false; CounterNoted = null;
         FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; HealRetreats = 0; BaitUntil = 0;
+        WeaponWear = 0; WearOn = null; LegHurt = ArmHurt = 0; HitRun = 0; WindedUntil = 0; LowPoint = 1; Duel = null;
         if (MechMax > 0) { Size = MechSize > 0 ? MechSize : 1; MechHp = MechMax = 0; }
     }
 
@@ -188,6 +189,16 @@ public sealed class Fighter
     public float ShieldWear;          // 0 new, 1 shattered
     public bool Finisher;             // this swing is a finishing blow on someone who's down
     public WeaponDef? CounterNoted;   // already announced our edge over this weapon
+    // v6.0
+    public float WeaponWear;          // 0 new, 1 snaps
+    public WeaponDef? WearOn;         // the weapon WeaponWear belongs to
+    public float LegHurt, ArmHurt;    // seconds left on an injured leg / weapon arm
+    public int HitRun;                // hits landed in a row without taking one
+    public float WindedUntil;         // blown after a flurry: slow to wind up
+    public float LowPoint = 1;        // lowest health fraction this life (for comebacks)
+    public Fighter? Duel;             // who this fighter has paired off with
+    public float BindPhase;
+    public float GangUpUntil;         // now and then, pile in on someone anyway
     public bool Jeep;            // the mount is a jeep, not a horse
     public float MechHp, MechMax, MechSize, MechGun;   // in a mech suit (MechHp > 0)
     public const float SaddleHeight = 14;
@@ -210,7 +221,7 @@ public sealed class Fighter
     public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size * (G?.Reach ?? 1f) * (G?.Gifts.Contains("Long arms") == true ? 1.06f : 1f);
 
     public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f)
-        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? (Jeep ? 2.0f : 1.45f) : 1f) * (MechHp > 0 ? 0.85f : 1f) * SpeedBoost * (Sleepy ? 0.85f : 1f) * SlowMul * (G?.Speed ?? 1f) * (G?.Gifts.Contains("Quick feet") == true ? 1.06f : 1f) * (G?.Flaws.Contains("Heavy-footed") == true ? 0.94f : 1f);
+        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? (Jeep ? 2.0f : 1.45f) : 1f) * (MechHp > 0 ? 0.85f : 1f) * SpeedBoost * (Sleepy ? 0.85f : 1f) * SlowMul * (LegHurt > 0 ? 0.6f : 1f) * (G?.Speed ?? 1f) * (G?.Gifts.Contains("Quick feet") == true ? 1.06f : 1f) * (G?.Flaws.Contains("Heavy-footed") == true ? 0.94f : 1f);
     /// <summary>Set by the game when the laptop battery is nearly flat.</summary>
     public bool Sleepy;
 

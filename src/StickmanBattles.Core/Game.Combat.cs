@@ -363,7 +363,7 @@ public sealed partial class Game
             {
                 blocked = true;
                 if (def.Shield != null) WearShield(att, def, dmg, isProjectile, hitPoint);
-                else if (!isProjectile && MaybeBreakWeapon(att, def, hitPoint, 0.12f)) def.SetState(FState.Stunned, 0.45f);
+                else if (!isProjectile && WearWeapon(att, def, dmg, hitPoint)) def.SetState(FState.Stunned, 0.45f);
                 float red = isProjectile
                     ? (def.Shield?.ProjectileBlock ?? def.Weapon.BlockReduction * 0.8f)
                     : (def.Shield?.BlockReduction ?? def.Weapon.BlockReduction);
@@ -379,7 +379,7 @@ public sealed partial class Game
                     AddText("guard crumbles!", hitPoint + new Vec2(0, -32), 9, new Rgba(200, 90, 20));
                 }
                 dmg *= 1 - red;
-                kb *= 0.6f;
+                kb *= 0.8f;
                 def.StateDur = Math.Max(def.StateDur, def.StateTime + 0.12f);
                 def.Reward(0.1);
                 AddText(spec.GuardBreak > 0.3f ? "crushed!" : "block", hitPoint + new Vec2(0, -20), 9, new Rgba(110, 110, 130));
@@ -438,6 +438,7 @@ public sealed partial class Game
         if (!isProjectile && att.Plunging) { Challenge("plunge", att); dmg *= 1.3f; AddText("plunge!", hitPoint + new Vec2(0, -40), 9, att.Color); att.Plunging = false; }
         else if (!isProjectile && att.Y > def.Y + 15) dmg *= 1.15f; // high ground
         if (def.IsBoss) kb *= 0.4f;
+        dmg = AfterHit6(att, def, blocked, isProjectile, dmg, ref kb, hitPoint);
         def.Hp -= dmg;
         _lastHitDamage = dmg;
         if (!blocked && def.Horse != null && (dmg >= 12 || spec.BreaksGuard) && _rng.NextDouble() < 0.4) Dismount(def, bolt: false);
@@ -466,6 +467,7 @@ public sealed partial class Game
         if (!loser.Alive) return;
         if (winner != null && (winner == loser || !Enemies(winner, loser))) winner = null;
         int dir = winner != null ? (loser.X >= winner.X ? 1 : -1) : -loser.Facing;
+        if (winner != null && winner.LowPoint < 0.3f && !winner.IsBoss) { Comebacks++; AddText("comeback!", new Vec2(winner.X, Ground - winner.Y - winner.Height - 30), 11, winner.Color, life: 1.3f); }
 
         // Fall over: a floppy ragdoll, thrown by the last blow.
         loser.Ragdoll = Settings.Ragdolls && loser.BossKind is not (BossKind.Dragon or BossKind.Tank or BossKind.Tentacle)

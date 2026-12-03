@@ -257,6 +257,9 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Check("Ragdoll knockouts", s => s.Ragdolls, (s, v) => s.Ragdolls = v));
         p.Controls.Add(Check("War dogs (fighters sometimes bring one)", s => s.Companions, (s, v) => s.Companions = v));
         p.Controls.Add(Check("Birds and the odd cat wander through", s => s.Critters, (s, v) => s.Critters = v));
+        p.Controls.Add(Check("Lots of critters (the old, busier amount)", s => s.LotsOfCritters, (s, v) => s.LotsOfCritters = v));
+        p.Controls.Add(Check("Injuries: hard blows can hurt a leg or an arm", s => s.Injuries, (s, v) => s.Injuries = v));
+        p.Controls.Add(Check("Team fights pair off into one-on-one duels", s => s.PairOff, (s, v) => s.PairOff = v));
         p.Controls.Add(Check("Treasure chests float down now and then", s => s.LootChests, (s, v) => s.LootChests = v));
         p.Controls.Add(Heading("Fighting styles"));
         p.Controls.Add(Check("Each fighter has a fighting style (duelist, brawler, fencer, berserker, guardian, acrobat) with its own stance and swings", s => s.FightingStyles, (s, v) => s.FightingStyles = v));

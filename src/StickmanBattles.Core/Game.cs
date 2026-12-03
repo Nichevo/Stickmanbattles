@@ -235,7 +235,7 @@ public sealed partial class Game
             if (!Enemies(f, o) || !o.Targetable) continue;
             float d = Math.Abs(o.X - f.X) + Math.Abs(o.Y - f.Y) * 1.5f;
             // Prefer a wounded enemy a little (finish them off), and hold a grudge against a rival.
-            d -= (o.MaxHp - o.Hp) * 0.4f + TeamTargetBonus(f, o) + DefendBonus(f, o);
+            d -= (o.MaxHp - o.Hp) * 0.4f + DuelTargetBonus(f, o) + DefendBonus(f, o) + (o.LegHurt > 0 ? 25 : 0);
             if (f.Record.Rival == o.Name) d -= 60;
             if (d < bestD) { bestD = d; best = o; }
         }
@@ -252,12 +252,8 @@ public sealed partial class Game
         f.FlinchCooldown -= dt;
         f.SayCooldown -= dt;
         if (!f.SaidHurt && f.Alive && f.Hp < f.MaxHp * 0.35f) OnHurt(f, f.LastHitBy);
-        if (!f.SecondWindUsed && f.Alive && f.Hp < f.MaxHp * 0.2f && f.G?.Gifts.Contains("Second wind") == true)
-        {
-            f.SecondWindUsed = true;
-            f.Hp += f.MaxHp * 0.2f;
-            AddText("second wind!", new Vec2(f.X, Ground - f.Y - f.Height - 14), 10, new Rgba(60, 190, 70), life: 1.2f);
-        }
+        SecondWind(f);
+        if (f.Alive && f.MaxHp > 0) f.LowPoint = Math.Min(f.LowPoint, f.Hp / f.MaxHp);
         f.FlankCooldown -= dt;
         f.PerchCooldown -= dt;
         UpdateStamina(f, dt);
@@ -305,6 +301,7 @@ public sealed partial class Game
         UpdateMechPilot(f, dt);
         UpdateLegend(f, dt);
         UpdateAilments(f, dt);
+        UpdateInjuries(f, dt);
 
         f.WalkVX = 0;
         f.HopY = 0;
@@ -743,7 +740,7 @@ public sealed partial class Game
         valid[(int)FAction.Dodge] = (needRoll ? f.RollCooldown <= 0 && f.Stamina >= 22 : f.DodgeCooldown <= 0) && f.Stamina >= 8;
         // A plunge: jump down onto someone below for extra damage.
         bool plunge = !ranged && !t.Airborne && t.Y < f.Y - 20 && d < 200 && d > 20;
-        valid[(int)FAction.Leap] = !ranged && f.LeapCooldown <= 0 && f.Stamina >= StaminaCost(AttackKind.Leap)
+        valid[(int)FAction.Leap] = !ranged && f.LegHurt <= 0 && f.LeapCooldown <= 0 && f.Stamina >= StaminaCost(AttackKind.Leap)
             && ((sameLevel && d > 70 && d < 200) || plunge);
 
         float oppReach = t.Reach;
@@ -829,7 +826,7 @@ public sealed partial class Game
                 // (which slips past anything) is rare and always goes forward, past the enemy: to escape a
                 // corner, or now and then for flair when they're right in your face.
                 bool duck = threat == 3 ? IncomingShot(f) : threat == 1 && t.SwingVariant == 1 && t.Attack == AttackKind.Normal;
-                bool roll = !duck && f.RollCooldown <= 0 && f.Stamina >= 22 && threat != 3
+                bool roll = !duck && f.LegHurt <= 0 && f.RollCooldown <= 0 && f.Stamina >= 22 && threat != 3
                     && (cornered || (Math.Abs(t.X - f.X) < f.Reach * 0.8f && _rng.NextDouble() < 0.05));
                 f.Stamina -= roll ? 22 : duck ? 6 : 8;
                 f.Rolling = roll;
@@ -925,6 +922,7 @@ public sealed partial class Game
         bool shot = f.Weapon.Ranged && kind is not (AttackKind.Kick or AttackKind.Bash);
         f.Stamina = Math.Max(0, f.Stamina - (shot ? 5 : StaminaCost(kind)));
         if (f.Exhausted) windupMul *= 1.3f;
+        windupMul *= WindupMul6(f);
         f.SetState(FState.Windup, f.Spec(kind).Windup * windupMul);
         // Opponents see it coming and react after a human-ish delay.
         foreach (var o in Fighters)

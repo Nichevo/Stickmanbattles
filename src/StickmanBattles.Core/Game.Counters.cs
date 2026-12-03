@@ -85,20 +85,22 @@ public sealed partial class Game
         float hit = dmg * (isProjectile ? 0.6f : 1f);
         if (!isProjectile && ClassOf(att.Weapon) == WeaponClass.Heavy) hit *= 3f;
         if (att.Weapon.Special == WeaponSpecial.Explode) hit *= 2f;
-        def.ShieldWear += hit / ShieldToughness(s);
+        def.ShieldWear += hit * ShieldWearMul / ShieldToughness(s);
         if (def.ShieldWear < 1) return;
         ShieldsBroken++;
         def.ShieldWear = 0;
         def.Loadout = new Loadout(def.Weapon, null);
-        for (int i = 0; i < 10; i++)
+        att.HitStop = Math.Max(att.HitStop, 0.12f); def.HitStop = Math.Max(def.HitStop, 0.12f);
+        def.SetState(FState.Stunned, 0.5f);
+        for (int i = 0; i < 18; i++)
             Particles.Add(new Particle
             {
-                Pos = at, Vel = new Vec2(_rng.Range(-160f, 160f), _rng.Range(-220f, -40f)), Life = 0.9f, MaxLife = 0.9f,
+                Pos = at, Vel = new Vec2(_rng.Range(-200f, 200f), _rng.Range(-260f, -40f)), Life = 1.1f, MaxLife = 1.1f,
                 Size = _rng.Range(2f, 4.5f), Color = i % 2 == 0 ? new Rgba(130, 90, 50) : new Rgba(170, 170, 180), Gravity = true,
             });
         AddText("SHIELD SHATTERED!", at + new Vec2(0, -30), 12, new Rgba(200, 90, 20));
         Emit(SoundKind.HeavyHit, 0.8f, def.X);
-        ShakeScreen(0.12f);
+        ShakeScreen(0.22f);
         if (_rng.NextDouble() < 0.5) Say(att, _rng.NextDouble() < 0.5 ? "Splinters!" : "Hide behind that now!", 0.7f);
     }
 
@@ -106,21 +108,30 @@ public sealed partial class Game
     private bool MaybeBreakWeapon(Fighter att, Fighter def, Vec2 at, float chance)
     {
         if (def.IsBoss || def.Legend != null || !Fragile(def.Weapon) || ClassOf(att.Weapon) != WeaponClass.Heavy || _rng.NextDouble() > chance) return false;
+        SnapWeapon(att, def, at);
+        return true;
+    }
+
+    /// <summary>The weapon gives way: it snaps in two and the fighter is left with their fists.</summary>
+    private void SnapWeapon(Fighter att, Fighter def, Vec2 at)
+    {
         WeaponsBroken++;
+        def.WeaponWear = 0; def.WearOn = null;
+        att.HitStop = Math.Max(att.HitStop, 0.12f); def.HitStop = Math.Max(def.HitStop, 0.12f);
+        ShakeScreen(0.2f);
         string name = def.Weapon.Name.ToLowerInvariant();
         def.Loadout = new Loadout(Armory.Fists, def.Shield);
         def.Loaded = true;
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < 6; i++)
             Particles.Add(new Particle
             {
-                Pos = at, Vel = new Vec2(_rng.Range(-120f, 120f), _rng.Range(-260f, -120f)), Life = 1.1f, MaxLife = 1.1f,
-                Size = 3.5f, Color = new Rgba(200, 200, 210), Gravity = true,
+                Pos = at, Vel = new Vec2(_rng.Range(-160f, 160f), _rng.Range(-300f, -120f)), Life = 1.3f, MaxLife = 1.3f,
+                Size = i < 2 ? 4.5f : 2.5f, Color = i % 2 == 0 ? new Rgba(200, 200, 210) : new Rgba(120, 85, 50), Gravity = true,
             });
         Sparks(at, new Rgba(255, 240, 200), 16, 1.3f);
         AddText($"{name} SNAPS!", at + new Vec2(0, -30), 12, new Rgba(200, 90, 20));
         Emit(SoundKind.Parry, 0.9f, def.X);
         Say(def, _rng.NextDouble() < 0.5 ? "My " + name + "!" : "That was my favourite!", 0.7f);
-        return true;
     }
 
     // ------------------------------------------------------------------ finishing blows
@@ -181,6 +192,12 @@ public sealed partial class Game
         if (t.State is FState.Recover or FState.Stunned or FState.Hurt) step = Math.Abs(step) + 0.3f;
         else if (t.State == FState.Windup) step = -Math.Abs(step) - 0.3f;
         if (d < f.Reach * 0.6f) step = -0.8f;   // too close: give yourself room
+        // fight to your weapon: long weapons keep them at the tip, quick blades slip inside a long one
+        var mine = ClassOf(f.Weapon); var theirs = ClassOf(t.Weapon);
+        if (mine == WeaponClass.Reach && d < f.Reach * 0.85f) step = Math.Min(step, -0.9f);
+        else if (mine == WeaponClass.Blade && theirs == WeaponClass.Reach && t.State != FState.Windup) step = Math.Max(step, 0.7f);
+        else if (mine == WeaponClass.Heavy && t.State is FState.Recover or FState.Stunned) step = Math.Max(step, 1f);
+        if (f.LegHurt > 0) step *= 0.6f;
         f.WalkVX = f.Facing * f.WalkSpeed * 0.55f * step;
     }
 }

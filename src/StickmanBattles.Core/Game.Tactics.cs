@@ -162,7 +162,7 @@ public sealed partial class Game
             if (p.Chest) continue;
             // Don't run past the enemy to get it.
             if (t != null && Math.Sign(p.Pos.X - f.X) == Math.Sign(t.X - f.X) && Math.Abs(t.X - f.X) < Math.Abs(p.Pos.X - f.X)) continue;
-            float gain = LoadoutValue(f, p.Loadout) - mine;
+            float gain = LoadoutValue(f, p.Loadout) - mine + MatchupGain(p.Loadout.Weapon, f.Weapon, t);
             bool shiny = Math.Abs(p.Pos.X - f.X) < 80 && _rng.NextDouble() < 0.15;
             if (gain > 0.06 || shiny)
             {

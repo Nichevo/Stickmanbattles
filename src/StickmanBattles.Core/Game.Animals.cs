@@ -138,8 +138,10 @@ public sealed partial class Game
             if (_critterTimer <= 0)
             {
                 // v5: fewer critters, and only now and then
-                _critterTimer = _rng.Range(25f, 60f);
-                if (Animals.Count(a => a.Kind is AnimalKind.Bird or AnimalKind.Cat or AnimalKind.Rabbit) < 4) SpawnCritter();
+                // v6: fewer again, unless they asked for lots
+                bool lots = Settings.LotsOfCritters;
+                _critterTimer = lots ? _rng.Range(25f, 60f) : _rng.Range(60f, 150f);
+                if (Animals.Count(a => a.Kind is AnimalKind.Bird or AnimalKind.Cat or AnimalKind.Rabbit) < (lots ? 4 : 2)) SpawnCritter();
             }
         }
 
@@ -454,7 +456,7 @@ public sealed partial class Game
             // A bird, or a little flock, flies in and lands on a ledge or the ground.
             var spot = QuietSpot(left ? 0 : Width, 0, true) ?? (Width / 2f, 0f);
             var plat = Platforms[PlatformIndex(spot.X, spot.Y)];
-            int n = _rng.NextDouble() < 0.6 ? _rng.Next(2, 5) : 1;
+            int n = Settings.LotsOfCritters ? (_rng.NextDouble() < 0.6 ? _rng.Next(2, 5) : 1) : _rng.NextDouble() < 0.3 ? 2 : 1;
             var color = _rng.Next(4) switch { 0 => new Rgba(70, 70, 80), 1 => new Rgba(150, 90, 50), 2 => new Rgba(60, 90, 160), _ => new Rgba(200, 60, 50) };
             for (int k = 0; k < n; k++)
             {
@@ -463,7 +465,7 @@ public sealed partial class Game
                 var b = new Animal
                 {
                     Kind = AnimalKind.Bird, X = (left ? -20 : Width + 20) + (left ? -k : k) * 18, Y = Math.Min(Height - 30, spot.Y + _rng.Range(60f, 140f)),
-                    Facing = left ? 1 : -1, TargetX = lx, TargetY = spot.Y, Airborne = true, Life = _rng.Range(40f, 80f),
+                    Facing = left ? 1 : -1, TargetX = lx, TargetY = spot.Y, Airborne = true, Life = Settings.LotsOfCritters ? _rng.Range(40f, 80f) : _rng.Range(25f, 50f),
                     Color = color, Phase = k * 1.7f,
                 };
                 b.Set(AnimalState.Fly);
@@ -485,7 +487,7 @@ public sealed partial class Game
         {
             var cat = new Animal
             {
-                Kind = AnimalKind.Cat, X = left ? -15 : Width + 15, Facing = left ? 1 : -1, Life = _rng.Range(60f, 110f),
+                Kind = AnimalKind.Cat, X = left ? -15 : Width + 15, Facing = left ? 1 : -1, Life = Settings.LotsOfCritters ? _rng.Range(60f, 110f) : _rng.Range(40f, 70f),
                 Color = _rng.Next(4) switch { 0 => new Rgba(225, 140, 50), 1 => new Rgba(120, 120, 128), 2 => new Rgba(45, 45, 50), _ => new Rgba(235, 232, 225) },
             };
             PickCatSpot(cat, left ? 1 : -1);

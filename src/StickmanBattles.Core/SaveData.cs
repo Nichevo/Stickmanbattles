@@ -257,6 +257,12 @@ public sealed class Settings
     public bool Companions { get; set; } = false;
     /// <summary>Birds and rabbits wander through and scatter.</summary>
     public bool Critters { get; set; } = true;
+    /// <summary>v6: critters are rarer by default; this brings back the old flocks.</summary>
+    public bool LotsOfCritters { get; set; }
+    /// <summary>v6: hard blows can hurt a leg (limp) or an arm (slower swings, dropped shield).</summary>
+    public bool Injuries { get; set; } = true;
+    /// <summary>v6: in team fights, fighters pair off into one-on-one duels.</summary>
+    public bool PairOff { get; set; } = true;
     public int Fps { get; set; } = 60;
 
     // reactions

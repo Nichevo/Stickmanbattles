@@ -389,7 +389,8 @@ public static partial class Painter
         bool moving = Math.Abs(f.WalkVX) > 1 && !f.Airborne;
         float swing = moving ? MathF.Sin(f.WalkPhase) : 0;
         float stance = (7 + 4 * p.Crouch + p.Stance) * k;
-        var footF = new Vec2(hip.X + dir * (stance + swing * 9 * k + p.Lunge * 11 * k), gy - (moving ? Math.Max(0, MathF.Sin(f.WalkPhase)) * 4 * k : 0));
+        float limp = f.LegHurt > 0 && moving ? 0.45f : 1f;   // v6: a hurt leg barely leaves the ground
+        var footF = new Vec2(hip.X + dir * (stance + swing * 9 * k * limp + p.Lunge * 11 * k), gy - (moving ? Math.Max(0, MathF.Sin(f.WalkPhase)) * 4 * k * limp : 0));
         var footB = new Vec2(hip.X - dir * ((stance + swing * 9 * k) * 0.9f + p.Lunge * 7 * k), gy - (moving ? Math.Max(0, -MathF.Sin(f.WalkPhase)) * 4 * k : 0));
         if (p.Tuck > 0)
         {
@@ -895,6 +896,29 @@ public static partial class Painter
         }
         if (alien is not { } ak || !Game.NaturalWeapon(ak)) DrawWeapon(c, f, s.HandF, s.WeaponDir, s.Draw, alpha, k, g.Time);
         else if (ak == AlienKind.Squid) DrawTentacleLash(c, f, s, k, alpha, col, g.Time);
+        if (f.WeaponWear > 0.35f && f.WearOn == f.Weapon && !f.Weapon.Ranged && f.Alive)
+        {
+            // v6: nicks and cracks along the blade as it wears
+            var wd = s.WeaponDir.Normalized;
+            var wn = new Vec2(-wd.Y, wd.X);
+            float len = BladeLength(f.Weapon) * k;
+            var crack = new Rgba(25, 20, 15, (byte)(210 * alpha));
+            int n = f.WeaponWear > 0.75f ? 3 : f.WeaponWear > 0.55f ? 2 : 1;
+            for (int i = 0; i < n; i++)
+            {
+                var p0 = s.HandF + wd * (len * (0.45f + i * 0.17f));
+                c.Line(p0 - wn * 1.6f * k, p0 + wd * 1.5f * k, crack, 0.9f * k);
+                c.Line(p0 + wd * 1.5f * k, p0 + wn * 1.6f * k + wd * 0.5f * k, crack, 0.8f * k);
+            }
+        }
+        if (f.Alive && (f.LegHurt > 0 || f.ArmHurt > 0))
+        {
+            // v6: bandages on a hurt leg or arm
+            var band = new Rgba(245, 243, 235, (byte)(240 * alpha));
+            var edge = new Rgba(170, 60, 50, (byte)(160 * alpha));
+            if (f.LegHurt > 0) { var m = (s.KneeF + s.FootF) * 0.5f; c.FillCircle(m, 2.6f * k, edge); c.FillCircle(m, 2.2f * k, band); }
+            if (f.ArmHurt > 0) { var m = (s.ElbowF + s.HandF) * 0.5f; c.FillCircle(m, 2.4f * k, edge); c.FillCircle(m, 2.0f * k, band); }
+        }
         if (f.State == FState.Windup && f.Attack == AttackKind.Heavy)
         {
             // charging glow

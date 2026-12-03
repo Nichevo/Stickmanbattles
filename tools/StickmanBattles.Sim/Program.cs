@@ -222,6 +222,7 @@ static void Soak(int minutes, string modeName)
     var rng = new Random(3);
     int speech = 0; var seen = new HashSet<Speech>();
     long critSum = 0, catSum = 0, dogSum = 0, rangedN = 0, armedN = 0;
+    long pairSamples = 0, gangUps = 0;
     int bosses = 0, tournaments = 0, maxAnimals = 0, dogs = 0, crit = 0, airborne = 0, maxFighters = 0;
     var texts = new Dictionary<string, int>();
     float lastBoss = -1;
@@ -235,6 +236,20 @@ static void Soak(int minutes, string modeName)
         if (rng.NextDouble() < 0.0008 && g.BetsOpen) { var c = g.BetChoices(); if (c.Count > 0) g.PlaceBet(c[rng.Next(c.Count)].Id, 10); }
         if (rng.NextDouble() < 0.0005 && g.Fighters.Count > 0) { var f = g.Fighters[rng.Next(g.Fighters.Count)]; g.Grab(f); g.Drag(f, new Vec2(f.X, g.Ground - 300)); g.Throw(f, new Vec2(600, -300)); }
         if (i % 60 == 0) foreach (var f in g.Fighters) if (f.Alive && !f.IsBoss && f.State != FState.Waiting) { armedN++; if (f.Weapon.Ranged) rangedN++; }
+        if (i % 60 == 0 && g.Mode == GameMode.Teams && g.Boss == null)
+        {
+            // a "gang-up": two fighters on one enemy while another enemy has nobody on them
+            var live = g.Fighters.Where(f => f.Alive && !f.IsBoss && f.Targetable && f.Legend == null).ToList();
+            foreach (var team in new[] { 0, 1 })
+            {
+                var foes = live.Where(o => o.Team != team).ToList(); var mine = live.Where(o => o.Team == team).ToList();
+                if (foes.Count < 2 || mine.Count < 2) continue;
+                pairSamples++;
+                bool doubled = foes.Any(o => mine.Count(m => m.Target == o && Math.Abs(m.X - o.X) < 160) >= 2);
+                bool free = foes.Any(o => !mine.Any(m => m.Target == o));
+                if (doubled && free) gangUps++;
+            }
+        }
         int before = g.Texts.Count;
         g.Update(Dt);
         for (int t = before; t < g.Texts.Count; t++)
@@ -264,8 +279,10 @@ static void Soak(int minutes, string modeName)
     }
     Console.WriteLine("events per hour: " + string.Join(", ", Game.EventKinds.Select(k => $"{k.Key} {save.EventCounts.GetValueOrDefault(k.Key) * 60.0 / minutes:F1} (set {k.Rate(g.RateOf(k)):F1})")));
     Console.WriteLine($"ranged share {100.0 * rangedN / Math.Max(1, armedN):F0}% of fighters at any moment");
+    Console.WriteLine($"gang-ups (2 on 1 while a foe is free) {100.0 * gangUps / Math.Max(1, pairSamples):F1}% of team samples");
     Console.WriteLine($"counters {g.Counters}, shields broken {g.ShieldsBroken}, weapons broken {g.WeaponsBroken}, finishing blows {g.Finishers}, landmarks {string.Join("/", save.Landmarks)}");
     Console.WriteLine($"clashes {g.Clashes}, knockdowns {g.Knockdowns}, disarms {g.Disarms}");
+    Console.WriteLine($"v6: comebacks {g.Comebacks}, second winds {g.SecondWinds}, winded {g.Winded}, injuries {g.Injuries} (legs {g.LegInjuries}, shields dropped {g.ShieldsDropped})");
     Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
