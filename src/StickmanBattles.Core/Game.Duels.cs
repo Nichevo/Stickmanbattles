@@ -52,6 +52,9 @@ public sealed partial class Game
         if (f.WindedUntil > Time) m *= 1.45f;
         if (f.ArmHurt > 0) m *= 1.25f;
         if (Has(f, LandmarkKind.Dojo)) m *= 0.92f;
+        // v6.1.1: swinging at a weapon that counters yours is awkward (a heavy can't get its big swing in past a spear's tip)
+        if (f.Target is { } t && Beats(ClassOf(t.Weapon), ClassOf(f.Weapon)) && !Overcomes(f, t))
+            m *= ClassOf(t.Weapon) == WeaponClass.Reach ? 1.2f : 1.08f;
         return m;
     }
 
@@ -85,6 +88,9 @@ public sealed partial class Game
     /// <summary>Everything v6 adds to a blow that lands: flurries, pinning against the edge, bigger shoves and injuries.</summary>
     private float AfterHit6(Fighter att, Fighter def, bool blocked, bool isProjectile, float dmg, ref float kb, Vec2 at)
     {
+        // v6.1.1: a counter hit shoves harder; a long weapon keeps a heavy one out at the tip
+        if (!isProjectile && Beats(ClassOf(att.Weapon), ClassOf(def.Weapon)) && !Overcomes(def, att))
+            kb *= ClassOf(att.Weapon) == WeaponClass.Reach ? 1.6f : 1.15f;
         if (dmg <= 0) return dmg;
         if (att.ArmHurt > 0 && !isProjectile) dmg *= 0.85f;
         if (blocked) return dmg;
@@ -157,6 +163,7 @@ public sealed partial class Game
         if (def.WearOn != w) { def.WeaponWear = 0; def.WearOn = w; }
         float hit = dmg * WeaponWearMul;
         if (ClassOf(att.Weapon) == WeaponClass.Heavy) hit *= 2.5f;
+        if (Beats(ClassOf(w), ClassOf(att.Weapon))) hit *= 0.4f;
         if (Has(def, LandmarkKind.Forge)) hit *= 0.6f;
         if (Has(def, LandmarkKind.Swordsmith)) hit *= 0.4f;
         def.WeaponWear += hit / (Fragile(w) ? 45f : 80f);

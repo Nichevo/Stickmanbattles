@@ -56,13 +56,27 @@ public sealed partial class Game
         ShieldShape.Buckler => 30, ShieldShape.Round => 45, ShieldShape.Kite => 55, ShieldShape.Tower => 75, _ => 65,
     };
 
+    public const float CounterMulBase = 1.4f, CounterMulReach = 1.65f, CounteredMul = 0.78f;
+
+    /// <summary>A specialist with this weapon (10+ knockouts with it, winning most), or a far more talented fighter,
+    /// can hold their own against the weapon that counters it.</summary>
+    public bool Overcomes(Fighter f, Fighter foe)
+    {
+        if (f.IsBoss || f.Legend != null) return true;
+        if (f.Record.WeaponStats.TryGetValue(f.Weapon.Name, out var s) && s[0] >= 10 && s[0] >= s[1] * 2) return true;
+        if (f.Level >= foe.Level + 5) return true;
+        return (f.G?.Gifts.Count ?? 0) >= 2 && (foe.G?.Gifts.Count ?? 0) == 0;
+    }
+
     /// <summary>Damage multiplier for a counter, and the "counter!" pop when it lands.</summary>
     private float CounterMul(Fighter att, Fighter def, bool isProjectile, Vec2 at)
     {
         if (isProjectile || att.Attack is AttackKind.Kick or AttackKind.Bash) return 1;
         var a = ClassOf(att.Weapon); var d = ClassOf(def.Weapon);
+        // v6.1.1: the countered side struggles too (unless they're a master of that weapon, or just that good)
+        if (Beats(d, a)) return Overcomes(att, def) ? 0.97f : CounteredMul;
         float mul = 1;
-        if (Beats(a, d)) mul = a == WeaponClass.Reach ? 1.35f : 1.2f;   // long weapons need a bigger push to keep heavies off
+        if (Beats(a, d)) mul = Overcomes(def, att) ? 1.1f : a == WeaponClass.Reach ? CounterMulReach : CounterMulBase;
         // long weapons are made for knocking riders off
         if (a == WeaponClass.Reach && def.Horse != null && !def.Jeep) mul = Math.Max(mul, 1.35f);
         if (mul <= 1) return 1;
@@ -107,6 +121,8 @@ public sealed partial class Game
     /// <summary>A heavy blow caught on a light weapon can snap it.</summary>
     private bool MaybeBreakWeapon(Fighter att, Fighter def, Vec2 at, float chance)
     {
+        if (Beats(ClassOf(def.Weapon), ClassOf(att.Weapon))) chance *= 0.25f; // a spear keeps the hammer off its haft
+        if (Overcomes(def, att)) chance *= 0.4f; // a master knows not to block a hammer flat-on
         if (def.IsBoss || def.Legend != null || !Fragile(def.Weapon) || ClassOf(att.Weapon) != WeaponClass.Heavy || _rng.NextDouble() > chance) return false;
         if (Has(def, LandmarkKind.Swordsmith) && _rng.NextDouble() < 0.8) return false; // a smith's blade bends and holds
         SnapWeapon(att, def, at);

@@ -209,6 +209,7 @@ public sealed partial class Game
 
     private void UpdateFires(float dt)
     {
+        UpdateMonstersInVillages();
         _ruins.RemoveAll(r => Time > r.Until);
         _rising.RemoveAll(r => Time - r.Start > Rising.Time || Time < r.Start);
         if (Forts.Length != 2) { _fires.Clear(); return; }
@@ -259,6 +260,62 @@ public sealed partial class Game
             Announce($"{char.ToUpper(what[0])}{what[1..]} in the {TeamName(f.Team).ToLowerInvariant()} village burns to the ground.", f.Raid ? TeamColors[1 - f.Team] : new Rgba(120, 70, 40));
             MaybeNewCulture(f.Team);
         }
+    }
+
+    // ------------------------------------------------------------------ monsters in the village
+
+    private readonly Dictionary<Fighter, float> _wreckAt = new();
+    public int MonsterWrecks;
+
+    /// <summary>Bosses and invaders that wander into a village wreck the newest building: giants, brutes, robots and
+    /// tentacles knock it flat; dragons, tanks and ray-gun aliens set it alight.</summary>
+    private void UpdateMonstersInVillages()
+    {
+        if (Forts.Length != 2 || !Settings.Villages) { _wreckAt.Clear(); return; }
+        foreach (var m in Fighters)
+        {
+            if (!m.IsBoss || !m.Alive || m.Y > 140 || m.State == FState.Waiting) continue;
+            if (_wreckAt.TryGetValue(m, out var next) && Time < next) continue;
+            for (int team = 0; team < 2; team++)
+            {
+                int lm = LandmarksOf(team), houses = HousesOf(team);
+                bool landmark = lm > 0;
+                int i = landmark ? lm - 1 : houses - 1;
+                if (i < 0 || IsBurning(team, landmark, i)) continue;
+                float bx = BuildingX(team, landmark, i);
+                if (Math.Abs(m.X - bx) > (landmark ? 18 : 12) + 14 * m.Size) continue;
+                _wreckAt[m] = Time + _rng.Range(12f, 20f);
+                if (_rng.NextDouble() < 0.35) break;   // it stomps past this time
+                bool burns = m.BossKind is BossKind.Dragon or BossKind.Tank || m.Alien != null && (m.Weapon.Ranged || m.Weapon.Magic);
+                if (burns && Settings.Fire != FireMode.Off && IgniteNewest(team, raid: false)) { MonsterWrecks++; break; }
+                SmashNewest(team, m);
+                break;
+            }
+        }
+        if (_wreckAt.Count > 0) foreach (var gone in _wreckAt.Keys.Where(f => !Fighters.Contains(f)).ToList()) _wreckAt.Remove(gone);
+    }
+
+    private void SmashNewest(int team, Fighter by)
+    {
+        EnsureVillageArray();
+        int lm = LandmarksOf(team), houses = HousesOf(team);
+        bool landmark = lm > 0;
+        int i = landmark ? lm - 1 : houses - 1;
+        if (i < 0) return;
+        if (landmark) Save.Landmarks[team] = Math.Max(0, Save.Landmarks[team] - 1);
+        else Save.VillageHouses[team] = Math.Max(0, Save.VillageHouses[team] - 1);
+        float x = BuildingX(team, landmark, i);
+        AddRuin(team, landmark, i);
+        MonsterWrecks++;
+        BuildingsBurned++;
+        for (int n = 0; n < 6; n++) Dust(x + _rng.Range(-14f, 14f), Ground, 2.5f);
+        Sparks(new Vec2(x, Ground - 20), new Rgba(150, 120, 90), 12, 1.2f);
+        ShakeScreen(0.25f);
+        Emit(SoundKind.HeavyHit, 0.8f, x);
+        string what = landmark ? $"the {LandmarkName(CultureOf(team), i)[2..].TrimStart()}" : $"a {(CultureOf(team) == Japanese ? "townhouse" : "cottage")}";
+        AddText($"{by.Shown} smashes {what}!", new Vec2(x, Ground - 70), 11, by.Color, life: 2.2f);
+        Announce($"{by.Shown} smashes {what} in the {TeamName(team).ToLowerInvariant()} village!", by.Color);
+        MaybeNewCulture(team);
     }
 
     /// <summary>A watchtower rings its bell when raiders come: the defenders are inspired.</summary>

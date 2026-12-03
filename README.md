@@ -19,6 +19,22 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.1.1
+
+![Aliens seize the blue castle, ray-gun a shrine and beam buildings up, until the team wins it back](docs/v611-takeover.gif)
+
+* **Counters that count:** a heavy weapon now beats a light blade about 85% of the time, a long weapon beats a heavy one about 72%,
+  and a quick blade beats a long weapon about 79% (it was 69%, 53% and 56%). Counter hits land harder and shove further, the
+  countered fighter's own blows are weaker and slower, and heavies rarely snap a spear's haft. A **specialist** (10+ knockouts with
+  that weapon) or a **far better fighter** (5+ levels higher, or gifted against an ungifted foe) can still hold their own.
+* **Watch the kingdoms grow:** each time the game starts, both sides begin from a bare fort (turn on "Keep the kingdoms between
+  sessions" for the old way), and forts take a little longer to grow.
+* **Tougher bosses and invaders:** 25% more health and 15% harder hits. Any that wander into a village wreck its newest building:
+  giants, brutes and robots knock it flat; dragons, tanks and ray-gun aliens set it alight.
+* **Alien takeovers:** invaders who outlast the defenders sometimes stay and seize the nearer castle, under a green force field and
+  their own flag. Every 30-45 seconds the saucer flies over and beams up a building. Knock out every alien to win the castle back
+  (or wait three minutes and they leave with what they took). Away from the forts, they dig in for another round instead.
+
 ## New in v6.1 (part 2: the kingdoms)
 
 ![A European and a Japanese village on fire: one is saved by the bucket chain, one burns to ruins](docs/v61-fire.gif)

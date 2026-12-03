@@ -1918,6 +1918,25 @@ public static partial class Painter
         var stoneDark = new Rgba(110, 108, 100, 235);
         if (g.CultureOf(fort.Team) == Game.Japanese) DrawFortJapanese(g, c, fort);
         else DrawFortEuropean(g, c, fort);
+        if (g.OccupiedTeam == fort.Team)
+        {
+            // an alien force field over the captured castle, and their flag on top
+            float pulse = 0.75f + 0.25f * MathF.Sin(g.Time * 3);
+            c.Additive(true);
+            c.Glow(new Vec2(fort.X, baseY - h * 0.5f), w * 0.9f, new Rgba(90, 255, 120, (byte)(90 * pulse)));
+            c.Additive(false);
+            var dome = new List<Vec2>();
+            for (int k = 0; k <= 16; k++) { float ang = MathF.PI + MathF.PI * k / 16; dome.Add(new Vec2(fort.X + MathF.Cos(ang) * (w / 2 + 8), baseY + MathF.Sin(ang) * (h + 16))); }
+            c.FillPolygon(dome.ToArray(), new Rgba(120, 255, 140, (byte)(38 * pulse)));
+            for (int k = 0; k < 16; k++) c.Line(dome[k], dome[k + 1], new Rgba(150, 255, 160, (byte)(170 * pulse)), 1.2f);
+            float fy = baseY - h - 16;
+            c.Line(new Vec2(fort.X, fy), new Vec2(fort.X, fy - 22), new Rgba(170, 180, 195), 1.4f);
+            var fl = new Vec2(fort.X, fy - 22);
+            float wave = MathF.Sin(g.Time * 4) * 1.5f;
+            c.FillPolygon(new[] { fl, fl + new Vec2(15, 1 + wave), fl + new Vec2(15, 9 + wave), fl + new Vec2(0, 10) }, new Rgba(70, 200, 80, 240));
+            c.FillEllipse(fl + new Vec2(7.5f, 5 + wave * 0.5f), 3.5f, 2.4f, new Rgba(235, 255, 235));
+            c.FillCircle(fl + new Vec2(8, 5 + wave * 0.5f), 1.3f, new Rgba(20, 30, 20));
+        }
         if (fort.Flash > 0) c.FillRect(x0, baseY - h, w, h, new Rgba(255, 255, 255, 90));
         if (fort.Hp < fort.MaxHp - 0.5f)
         {

@@ -29,6 +29,7 @@ switch (mode)
     case "show": Show(args[1], args.Length > 2 ? args[2] : "FreeForAll", args.Length > 3 ? int.Parse(args[3]) : 4, args.Length > 4 ? int.Parse(args[4]) : 1); break;
     case "soak": Soak(args.Length > 1 ? int.Parse(args[1]) : 30, args.Length > 2 ? args[2] : "Duel"); break;
     case "matrix": Matrix(args.Length > 1 ? int.Parse(args[1]) : 30); break;
+    case "classes": Classes(args.Length > 1 ? int.Parse(args[1]) : 20); break;
     case "frames":
     {
         // frames <dir> <startSeconds> <count> <seed>: renders consecutive frames at 30 fps
@@ -176,6 +177,35 @@ static void Svg(string path, float seconds, int seed)
     Console.WriteLine($"{string.Join(" vs ", game.Fighters.Select(f => $"{f.Name} {f.Loadout.Describe} {f.State} hp {f.Hp:F0}"))}");
 }
 
+/// <summary>How often each weapon class beats each other class in 1 v 1 (every melee weapon pair, no shields).</summary>
+static void Classes(int duels)
+{
+    var melee = Armory.Weapons.Where(w => !w.Ranged && !w.Magic && !w.SciFi && !w.Enchanted && !w.Era && w.Shape != WeaponShape.Fists && Game.ClassOf(w) is WeaponClass.Heavy or WeaponClass.Reach or WeaponClass.Blade).ToList();
+    var classes = new[] { WeaponClass.Heavy, WeaponClass.Reach, WeaponClass.Blade };
+    foreach (var a in classes)
+        foreach (var b in classes)
+        {
+            if (a == b) continue;
+            int wins = 0, total = 0, seed = 0;
+            foreach (var wa in melee.Where(w => Game.ClassOf(w) == a))
+                foreach (var wb in melee.Where(w => Game.ClassOf(w) == b))
+                    for (int k = 0; k < duels; k++)
+                    {
+                        var g = new Game(1600, 200, 2, new SaveData(), seed++ * 7 + 1);
+                        int me = k % 2;   // swap sides
+                        g.Fighters[me].Loadout = new Loadout(wa, null);
+                        g.Fighters[1 - me].Loadout = new Loadout(wb, null);
+                        g.Fighters[0].Record.Aggression = g.Fighters[1].Record.Aggression = 0;
+                        if (Environment.GetEnvironmentVariable("SPECIALIST") == "1") g.Fighters[1 - me].Record.WeaponStats[wb.Name] = new[] { 12, 3 };
+                        while (g.Save.Rounds == 0 && g.Time < 300) g.Update(Dt);
+                        if (g.Save.Rounds == 0) continue;
+                        total++;
+                        if (g.Fighters[me].Alive) wins++;
+                    }
+            Console.WriteLine($"{a,-6} vs {b,-6}: {100.0 * wins / Math.Max(1, total),5:F1}% of {total}{(Game.Beats(a, b) ? "   <- counter" : "")}");
+        }
+}
+
 static void Matrix(int duels)
 {
     var ws = Armory.Weapons;
@@ -214,7 +244,7 @@ static void Soak(int minutes, string modeName)
     var settings = new Settings
     {
         Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"), Tournaments = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
-        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, WorldEvents = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
+        SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, KingdomsCarryOver = true, WorldEvents = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
     };
     if (Environment.GetEnvironmentVariable("FIREMODE") is { } fm) settings.Fire = Enum.Parse<FireMode>(fm);
     if (Environment.GetEnvironmentVariable("KINGDOMS") is { } ks) settings.Kingdoms = Enum.Parse<KingdomStyle>(ks);
@@ -287,7 +317,7 @@ static void Soak(int minutes, string modeName)
     Console.WriteLine($"counters {g.Counters}, shields broken {g.ShieldsBroken}, weapons broken {g.WeaponsBroken}, finishing blows {g.Finishers}, landmarks {string.Join("/", save.Landmarks)}");
     Console.WriteLine($"clashes {g.Clashes}, knockdowns {g.Knockdowns}, disarms {g.Disarms}");
     Console.WriteLine($"v6: comebacks {g.Comebacks}, second winds {g.SecondWinds}, winded {g.Winded}, injuries {g.Injuries} (legs {g.LegInjuries}, shields dropped {g.ShieldsDropped})");
-    Console.WriteLine($"v6.1: cultures {string.Join("/", save.Cultures)}, forts {string.Join("/", save.FortLevels)}, houses {string.Join("/", save.VillageHouses)}, landmarks {string.Join("/", save.Landmarks)}, fires {g.FiresStarted} (put out {g.FiresPutOut}, burned down {g.BuildingsBurned}), horns {g.HornsBlown}, bells {g.BellsRung}");
+    Console.WriteLine($"v6.1: cultures {string.Join("/", save.Cultures)}, forts {string.Join("/", save.FortLevels)}, houses {string.Join("/", save.VillageHouses)}, landmarks {string.Join("/", save.Landmarks)}, fires {g.FiresStarted} (put out {g.FiresPutOut}, burned down {g.BuildingsBurned}), horns {g.HornsBlown}, bells {g.BellsRung}, monster wrecks {g.MonsterWrecks}");
     Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
@@ -311,7 +341,7 @@ static void Show(string dir, string modeName, int count, int seed)
     var settings = new Settings
     {
         Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "4"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "2"), Terrain = TerrainMode.Generated, Bosses = EventRate.Off, Tournaments = EventRate.Off,
-        ShowLeaderboard = true, Companions = true, Critters = true,
+        ShowLeaderboard = true, Companions = true, Critters = true, KingdomsCarryOver = true,
     };
     var g = new Game(float.Parse(Environment.GetEnvironmentVariable("ARENA_W") ?? "900", CultureInfo.InvariantCulture), float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
     if (Environment.GetEnvironmentVariable("CLOCK") is { } clock) { var when = DateTime.Parse(clock, CultureInfo.InvariantCulture); g.Clock = () => when; }
@@ -357,6 +387,7 @@ static void Show(string dir, string modeName, int count, int seed)
     if (Environment.GetEnvironmentVariable("LANDMARKS") is { } lm) { save.Landmarks = new[] { int.Parse(lm), int.Parse(lm) }; save.FortLevels = new[] { 4, 4 }; }
     if (Environment.GetEnvironmentVariable("FORTLEVELS") is { } fl) save.FortLevels = fl.Split(',').Select(int.Parse).ToArray();
     if (Environment.GetEnvironmentVariable("CULTURES") is { } cu) save.Cultures = cu.Split(',').Select(int.Parse).ToArray();
+    if (Environment.GetEnvironmentVariable("OCCUPY") is { } oc) { for (float t = 0; t < float.Parse(oc, CultureInfo.InvariantCulture); t += Dt) g.Update(Dt); Console.WriteLine("seize: " + g.AliensSeizeCastle() + " team " + g.OccupiedTeam); }
     if (Environment.GetEnvironmentVariable("SETFIRE") is { } sf) { for (float t = 0; t < 0.5f; t += Dt) g.Update(Dt); foreach (var team in sf.Split(',')) Console.WriteLine($"fire {team}: {g.SetVillageAlight(int.Parse(team))} houses {g.HousesOf(int.Parse(team))} lm {g.LandmarksOf(int.Parse(team))}"); }
     if (Environment.GetEnvironmentVariable("RAID") is { } raid) { for (float t = 0; t < 1; t += Dt) g.Update(Dt); g.StartRaid(int.Parse(raid)); }
     float step = float.Parse(Environment.GetEnvironmentVariable("STEP") ?? "2.5", CultureInfo.InvariantCulture);
@@ -373,7 +404,7 @@ static void Show(string dir, string modeName, int count, int seed)
     {
         for (float t = 0; t < step; t += Dt) g.Update(Dt);
         if (Environment.GetEnvironmentVariable("TRACE") == "1") Console.WriteLine($"{g.Time,5:F1} " + string.Join(" | ", g.Fighters.Select(f => $"{f.Shown} x{f.X,4:F0} {f.State,-7}{(f.Binding ? "BIND" : f.KnockedDown ? "DOWN" : f.Weapon.Shape == WeaponShape.Fists ? "FIST" : "")} cm{f.ChargeMode} vx{f.WalkVX + f.KX,4:F0} h{(f.Horse != null ? 1 : 0)}")));
-        if (Environment.GetEnvironmentVariable("FIRETRACE") == "1") Console.WriteLine($"{g.Time:F1} fires " + string.Join(", ", g.Fires.Select(b => $"t{b.Team} lm{b.Landmark} i{b.Index} x{b.X:F0} burn{b.Burn:F1}/{b.Needed:F0} out{b.Out:F1}")) + $" ruins {g.Ruins.Count}");
+        if (Environment.GetEnvironmentVariable("FIRETRACE") == "1") Console.WriteLine($"{g.Time:F1} occ {g.OccupiedTeam} aliens {g.Fighters.Count(f => f.Alien != null && f.Alive)} houses {g.HousesOf(0)}/{g.HousesOf(1)} lm {g.LandmarksOf(0)}/{g.LandmarksOf(1)} fires " + string.Join(", ", g.Fires.Select(b => $"t{b.Team} lm{b.Landmark} i{b.Index} x{b.X:F0} burn{b.Burn:F1}/{b.Needed:F0} out{b.Out:F1}")) + $" ruins {g.Ruins.Count}");
         if (Environment.GetEnvironmentVariable("CLEAR") == "1") foreach (var f in g.Fighters) f.X = g.Width / 2 + (f.Team == 0 ? -40 : 40) + g.Fighters.IndexOf(f) * 10;
         if (Environment.GetEnvironmentVariable("PNG") == "1") { PngFrame(g, Path.Combine(dir, $"{n:D4}.png")); continue; }
         var cv = new SvgCanvas(1.5f);

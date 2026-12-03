@@ -23,6 +23,9 @@ public sealed class Ufo
     public float BeamTime;        // the tractor beam is showing
     public int Dir = 1;
     public float Until;           // game time when they give up and leave
+    public bool DugIn;            // v6.1.1: they already stayed on once
+    public float NextAbduct;      // v6.1.1: occupying a castle, the next time they go for a building
+    public float AbductX = float.NaN; // the building they are flying over to take
 }
 
 /// <summary>
@@ -97,6 +100,9 @@ public sealed partial class Game
                 u.X += u.Dir * 200 * dt;
                 if (u.Y < -80 || u.X < -120 || u.X > Width + 120) Saucer = null;
                 break;
+            case 4:
+                UpdateOccupation(u, dt);
+                break;
         }
     }
 
@@ -164,6 +170,7 @@ public sealed partial class Game
 
     private void Retreat(Ufo u, bool beaten)
     {
+        if (!beaten && !u.DugIn && MaybeTakeOver(u)) return;
         u.Phase = 3;
         u.BeamTime = beaten ? 0 : 1;
         if (beaten)
@@ -180,6 +187,106 @@ public sealed partial class Game
             foreach (var a in Fighters.Where(o => o.Alien != null).ToList()) Fighters.Remove(a);
             Announce("The aliens beam back up and fly off. They'll be back...", new Rgba(60, 190, 60));
         }
+    }
+
+    // ------------------------------------------------------------------ v6.1.1: the aliens take over
+
+    /// <summary>The castle the aliens hold (0 or 1), or -1.</summary>
+    public int OccupiedTeam { get; private set; } = -1;
+    private float _occupiedUntil;
+    public int Takeovers, Liberations, Abductions;
+
+    /// <summary>Invaders who outlast the defenders sometimes don't leave: in teams mode they seize the nearer castle,
+    /// elsewhere they dig in for another round.</summary>
+    /// <summary>For the panel and the test bench: the current invasion seizes a castle now.</summary>
+    public bool AliensSeizeCastle() => Saucer is { Phase: 1 or 2 } u && !u.DugIn && FortsOn && Forts.Length == 2 && MaybeTakeOver(u, force: true);
+
+    private bool MaybeTakeOver(Ufo u, bool force = false)
+    {
+        u.DugIn = true;
+        if (!force && _rng.NextDouble() > 0.6) return false;
+        if (FortsOn && Forts.Length == 2)
+        {
+            int team = Math.Abs(u.X - Forts[0].X) < Math.Abs(u.X - Forts[1].X) ? 0 : 1;
+            OccupiedTeam = team;
+            _occupiedUntil = Time + 180;
+            u.Phase = 4;
+            u.NextAbduct = Time + 25;
+            Takeovers++;
+            EndRaid(null);
+            var green = new Rgba(60, 190, 60);
+            AddText($"ALIENS SEIZE THE {TeamName(team).ToUpperInvariant()} CASTLE!", new Vec2(Width / 2, Ground - 170), 15, green, life: 3f);
+            Announce($"The aliens have taken over the {TeamName(team).ToLowerInvariant()} castle! Knock them all out to win it back.", green);
+            Emit(SoundKind.Boss, 0.8f, Forts[team].X);
+            return true;
+        }
+        u.Until = Time + 80;
+        AddText("The aliens dig in!", new Vec2(Width / 2, Ground - 160), 14, new Rgba(60, 190, 60), life: 2.5f);
+        Announce("The aliens aren't leaving. They dig in for another round!", new Rgba(60, 190, 60));
+        return true;
+    }
+
+    private void UpdateOccupation(Ufo u, float dt)
+    {
+        if (OccupiedTeam < 0 || Forts.Length != 2) { OccupiedTeam = -1; u.Phase = 3; return; }
+        var fort = Forts[OccupiedTeam];
+        // the saucer parks above the castle
+        float tx = float.IsNaN(u.AbductX) ? fort.X : u.AbductX, ty = Math.Max(30, Ground - fort.Height - 70);
+        u.X += (tx - u.X) * Math.Min(1, dt * 1.5f);
+        u.Y += (ty - u.Y) * Math.Min(1, dt * 1.5f);
+        fort.Progress = 0;
+        if (!Fighters.Any(f => f.Alien != null && f.Alive))
+        {
+            int team = OccupiedTeam;
+            OccupiedTeam = -1;
+            Liberations++;
+            u.Phase = 3; u.BeamTime = 0;
+            AddText($"{TeamName(team)} team wins back its castle!", new Vec2(Width / 2, Ground - 170), 15, TeamColors[team], life: 3f);
+            Announce($"The {TeamName(team).ToLowerInvariant()} team takes back its castle and the saucer flees!", TeamColors[team]);
+            Confetti(new Vec2(fort.X, Ground - fort.Height - 20), 60);
+            Save.Points += 15;
+            foreach (var f in Fighters.Where(o => o.Alive && !o.IsBoss)) { GainXp(f, f.Team == team ? 40 : 20); if (f.State == FState.Idle) f.SetState(FState.Victory, 1.3f); }
+            return;
+        }
+        if (Time > u.NextAbduct && float.IsNaN(u.AbductX))
+        {
+            int team = OccupiedTeam, lm = LandmarksOf(team), houses = HousesOf(team);
+            if (lm > 0 || houses > 0) u.AbductX = lm > 0 ? LandmarkX(team, lm - 1) : VillageHouseX(team, houses - 1);
+            u.NextAbduct = Time + _rng.Range(30f, 45f);
+        }
+        if (!float.IsNaN(u.AbductX) && Math.Abs(u.X - u.AbductX) < 8)
+        {
+            AbductNewest(OccupiedTeam, u);
+            u.AbductX = float.NaN;
+        }
+        if (Time > _occupiedUntil)
+        {
+            OccupiedTeam = -1;
+            u.Phase = 3; u.BeamTime = 1;
+            foreach (var a in Fighters.Where(o => o.Alien != null).ToList()) Fighters.Remove(a);
+            Announce($"The aliens have taken what they wanted. They beam up and fly off...", new Rgba(60, 190, 60));
+        }
+    }
+
+    /// <summary>The occupying saucer beams a building up into the sky.</summary>
+    private void AbductNewest(int team, Ufo u)
+    {
+        EnsureVillageArray();
+        int lm = LandmarksOf(team), houses = HousesOf(team);
+        bool landmark = lm > 0;
+        int i = landmark ? lm - 1 : houses - 1;
+        if (i < 0) return;
+        if (landmark) Save.Landmarks[team] = Math.Max(0, Save.Landmarks[team] - 1);
+        else Save.VillageHouses[team] = Math.Max(0, Save.VillageHouses[team] - 1);
+        float x = landmark ? LandmarkX(team, i) : VillageHouseX(team, i);
+        _fires.RemoveAll(b => b.Team == team);
+        Abductions++;
+        Sparks(new Vec2(x, Ground - 20), new Rgba(150, 255, 150), 20, 1.4f);
+        u.BeamTime = 1.4f;
+        Emit(SoundKind.Zap, 0.6f, x);
+        string what = landmark ? $"the {LandmarkName(CultureOf(team), i)[2..].TrimStart()}" : $"a {(CultureOf(team) == Japanese ? "townhouse" : "cottage")}";
+        AddText($"The saucer beams up {what}!", new Vec2(x, Ground - 80), 11, new Rgba(60, 190, 60), life: 2.4f);
+        Announce($"The aliens beam {what} up into their saucer!", new Rgba(60, 190, 60), important: false);
     }
 
     /// <summary>An invader is knocked out. Smaller reward than a boss, but a reward.</summary>

@@ -405,6 +405,7 @@ public sealed partial class Game
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
         dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def);
+        if (att.IsBoss && !def.IsBoss) dmg *= 1.15f; // v6.1.1: bosses and invaders hit a bit harder
         if (finishing)
         {
             Finishers++;

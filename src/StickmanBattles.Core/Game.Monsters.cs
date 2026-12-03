@@ -13,7 +13,7 @@ public sealed partial class Game
         {
             IsBoss = true, Size = size, Team = -1, LevelBonuses = false, BossKind = kind,
         };
-        f.BossHp = hp;
+        f.BossHp = hp * 1.25f; // v6.1.1: a bit tougher
         f.Hp = f.MaxHp;
         f.LastCombatTime = Time;
         return f;

@@ -278,12 +278,15 @@ internal sealed partial class ControlPanel : Form
         {
             ("Off (raiders still burn buildings)", FireMode.Off), ("Light: fires are often put out", FireMode.Light), ("Harsh: fires spread and burn fast", FireMode.Harsh),
         }, s => s.Fire, (s, v) => s.Fire = v));
+        p.Controls.Add(Check("Keep the kingdoms between sessions (off: they start from a bare fort each time, so you see them grow)", s => s.KingdomsCarryOver, (s, v) => s.KingdomsCarryOver = v));
         p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (longswords and axes, or katanas and spears)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
         p.Controls.Add(Note("A kingdom's look is picked when it starts from a bare fort, so changing it shows up the next time a side starts over (or at once when you pick One of each, Both European or Both Japanese)."));
         p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(
             Btn("Start a raid", () => _host.Post(g => g.StartRaid())),
+            Btn("Set a village on fire", () => _host.Post(g => g.SetVillageAlight(new Random().Next(2)))),
+            Btn("Aliens seize a castle (during an invasion)", () => _host.Post(g => g.AliensSeizeCastle())),
             Btn("Drop a treasure chest", () => _host.Post(g => g.DropChest())),
             Btn("Summon a boss now", () => _host.Post(g => g.SummonBoss())),
             Btn("Summon a giant", () => _host.Post(g => g.SummonGiant())),

@@ -21,6 +21,7 @@ public sealed partial class Game
     private float _raidUntil, _raidTimer = 45;
     private readonly int[] _fortKOs = new int[2];
     private KingdomStyle _kingdomStyle;
+    private bool _kingdomsStarted;
 
     public bool FortsOn => Settings.Forts && Mode == GameMode.Teams && Tournament == null;
     public static readonly Rgba[] TeamColors = { new(215, 40, 40), new(40, 95, 230) };
@@ -36,6 +37,15 @@ public sealed partial class Game
         }
         if (Forts.Length == 0)
         {
+            if (!_kingdomsStarted && !Settings.KingdomsCarryOver)
+            {
+                // v6.1.1: each time the game starts, both kingdoms start from a bare fort, so you see them grow
+                Save.FortLevels = new[] { 1, 1 };
+                Save.VillageHouses = new[] { 0, 0 };
+                Save.Landmarks = new[] { 0, 0 };
+                _fires.Clear(); _ruins.Clear(); _rising.Clear();
+            }
+            _kingdomsStarted = true;
             Forts = new[] { new Fort { Team = 0 }, new Fort { Team = 1 } };
             AssignCultures();
             for (int i = 0; i < 2; i++)
@@ -58,7 +68,7 @@ public sealed partial class Game
             if (_fires.Any(b => b.Team == fort.Team && b.Out <= 0)) kos = 0; // too busy fighting the fire to build
             fort.Progress += dt * 0.15f + kos * 8 * (1 + Math.Clamp(lead, 0, 20) * 0.04f);
             if (fort.Level == 4 && fort.Progress >= (Save.VillageHouses.ElementAtOrDefault(fort.Team) >= MaxHouses ? 320 : 160) && Settings.Villages) BuildHouse(fort);
-            if (fort.Level < 4 && fort.Progress >= 40 * fort.Level)
+            if (fort.Level < 4 && fort.Progress >= 55 * fort.Level)
             {
                 fort.Progress = 0;
                 fort.Level++;
@@ -85,7 +95,7 @@ public sealed partial class Game
     /// <summary>Sends some of a team to attack the other team's fort.</summary>
     public bool StartRaid(int team = -1)
     {
-        if (!FortsOn || RaidTeam >= 0 || Forts.Length < 2) return false;
+        if (!FortsOn || RaidTeam >= 0 || Forts.Length < 2 || OccupiedTeam >= 0) return false;
         if (team < 0) team = TeamKOs[0] == TeamKOs[1] ? _rng.Next(2) : _rng.NextDouble() < 0.65 ? (TeamKOs[0] > TeamKOs[1] ? 0 : 1) : (TeamKOs[0] > TeamKOs[1] ? 1 : 0);
         var target = Forts[1 - team];
         var raiders = Fighters.Where(f => f.Team == team && f.Alive && !f.IsBoss && f.State != FState.Waiting)

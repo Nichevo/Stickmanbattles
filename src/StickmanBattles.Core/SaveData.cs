@@ -273,6 +273,8 @@ public sealed class Settings
     [JsonConverter(typeof(JsonStringEnumConverter))] public FireMode Fire { get; set; } = FireMode.Light;
     /// <summary>v6.1: each kingdom's fighters lean towards its own weapons (longswords and axes, or katanas and spears).</summary>
     public bool CultureWeapons { get; set; } = true;
+    /// <summary>v6.1.1: off (the default) means kingdoms start from a bare fort each time the game starts.</summary>
+    public bool KingdomsCarryOver { get; set; }
     public int Fps { get; set; } = 60;
 
     // reactions
