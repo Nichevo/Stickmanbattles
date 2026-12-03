@@ -27,10 +27,11 @@ public sealed partial class Game
     {
         if (!Settings.SiegeWeapons || Forts.Length < 2) return;
         var home = Forts[team];
-        if (home.Level < 2 && _rng.NextDouble() < 0.6) return; // they need a bit of a fort first
+        bool workshop = HasLandmark(team, LandmarkKind.SiegeWorkshop);
+        if (home.Level < 2 && _rng.NextDouble() < 0.6 && !workshop) return; // they need a bit of a fort first
         var kind = (SiegeKind)_rng.Next(3);
         int dir = team == 0 ? 1 : -1;
-        Siege.Add(new SiegeEngine { Kind = kind, Team = team, Facing = dir, X = home.X + dir * (home.Width / 2 + 30) });
+        Siege.Add(new SiegeEngine { Kind = kind, Team = team, Facing = dir, X = home.X + dir * (home.Width / 2 + 30), Hp = workshop ? 105 : 70 });
         string what = kind switch { SiegeKind.Catapult => "a catapult", SiegeKind.Ballista => "a ballista", _ => "a battering ram" };
         Announce($"The {TeamName(team).ToLowerInvariant()} team rolls out {what}!", TeamColors[team]);
     }

@@ -269,6 +269,17 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Heading("Factions"));
         p.Controls.Add(Check("Team forts and raids (teams mode), and the king's banner (1 vs 1)", s => s.Forts, (s, v) => s.Forts = v));
         p.Controls.Add(Check("Raiders roll out catapults, ballistas and battering rams", s => s.SiegeWeapons, (s, v) => s.SiegeWeapons = v));
+        p.Controls.Add(Choice("Kingdoms", new[]
+        {
+            ("Random for each side", KingdomStyle.Random), ("One European, one Japanese", KingdomStyle.OneOfEach),
+            ("Both European", KingdomStyle.European), ("Both Japanese", KingdomStyle.Japanese),
+        }, s => s.Kingdoms, (s, v) => s.Kingdoms = v));
+        p.Controls.Add(Choice("Fire", new[]
+        {
+            ("Off (raiders still burn buildings)", FireMode.Off), ("Light: fires are often put out", FireMode.Light), ("Harsh: fires spread and burn fast", FireMode.Harsh),
+        }, s => s.Fire, (s, v) => s.Fire = v));
+        p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (longswords and axes, or katanas and spears)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
+        p.Controls.Add(Note("A kingdom's look is picked when it starts from a bare fort, so changing it shows up the next time a side starts over (or at once when you pick One of each, Both European or Both Japanese)."));
         p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(

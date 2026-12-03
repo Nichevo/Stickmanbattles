@@ -216,7 +216,11 @@ static void Soak(int minutes, string modeName)
         Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "5"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "5"), Terrain = TerrainMode.Generated, Bosses = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"), Tournaments = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
         SlowMotion = true, Ragdolls = true, SuddenDeath = true, Companions = true, Critters = true, WorldEvents = Enum.Parse<EventRate>(Environment.GetEnvironmentVariable("RATE") ?? "Often"),
     };
+    if (Environment.GetEnvironmentVariable("FIREMODE") is { } fm) settings.Fire = Enum.Parse<FireMode>(fm);
+    if (Environment.GetEnvironmentVariable("KINGDOMS") is { } ks) settings.Kingdoms = Enum.Parse<KingdomStyle>(ks);
     var save = new SaveData();
+    if (Environment.GetEnvironmentVariable("HOUSES") is { } houses) save.VillageHouses = new[] { int.Parse(houses), int.Parse(houses) };
+    if (Environment.GetEnvironmentVariable("LANDMARKS") is { } lm) { save.Landmarks = new[] { int.Parse(lm), int.Parse(lm) }; save.FortLevels = new[] { 4, 4 }; }
     var g = new Game(1600, 700, settings, save, 11);
     if (Environment.GetEnvironmentVariable("WINDOWS") is { } wins) { settings.Terrain = TerrainMode.Both; g.SetWindowPlatforms(ParseWindows(wins)); }
     var rng = new Random(3);
@@ -283,6 +287,7 @@ static void Soak(int minutes, string modeName)
     Console.WriteLine($"counters {g.Counters}, shields broken {g.ShieldsBroken}, weapons broken {g.WeaponsBroken}, finishing blows {g.Finishers}, landmarks {string.Join("/", save.Landmarks)}");
     Console.WriteLine($"clashes {g.Clashes}, knockdowns {g.Knockdowns}, disarms {g.Disarms}");
     Console.WriteLine($"v6: comebacks {g.Comebacks}, second winds {g.SecondWinds}, winded {g.Winded}, injuries {g.Injuries} (legs {g.LegInjuries}, shields dropped {g.ShieldsDropped})");
+    Console.WriteLine($"v6.1: cultures {string.Join("/", save.Cultures)}, forts {string.Join("/", save.FortLevels)}, houses {string.Join("/", save.VillageHouses)}, landmarks {string.Join("/", save.Landmarks)}, fires {g.FiresStarted} (put out {g.FiresPutOut}, burned down {g.BuildingsBurned}), horns {g.HornsBlown}, bells {g.BellsRung}");
     Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");
@@ -308,12 +313,13 @@ static void Show(string dir, string modeName, int count, int seed)
         Mode = Enum.Parse<GameMode>(modeName), Fighters = int.Parse(Environment.GetEnvironmentVariable("N") ?? "4"), TeamSize = int.Parse(Environment.GetEnvironmentVariable("TEAM") ?? "2"), Terrain = TerrainMode.Generated, Bosses = EventRate.Off, Tournaments = EventRate.Off,
         ShowLeaderboard = true, Companions = true, Critters = true,
     };
-    var g = new Game(900, float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
+    var g = new Game(float.Parse(Environment.GetEnvironmentVariable("ARENA_W") ?? "900", CultureInfo.InvariantCulture), float.Parse(Environment.GetEnvironmentVariable("ARENA_H") ?? "420", CultureInfo.InvariantCulture), settings, save, seed);
     if (Environment.GetEnvironmentVariable("CLOCK") is { } clock) { var when = DateTime.Parse(clock, CultureInfo.InvariantCulture); g.Clock = () => when; }
     if (Environment.GetEnvironmentVariable("WINDOWS") is { } wins) { settings.Terrain = TerrainMode.Windows; g.SetWindowPlatforms(ParseWindows(wins)); }
     if (Environment.GetEnvironmentVariable("BACKDROP") is { } bd) settings.Backdrop = Enum.Parse<Backdrop>(bd);
     if (Environment.GetEnvironmentVariable("CLASSIC") == "1") settings.ClassicLook = true;
     if (Environment.GetEnvironmentVariable("WEATHER") is { } wx) settings.Weather = Enum.Parse<WeatherSetting>(wx);
+    if (Environment.GetEnvironmentVariable("FIREMODE") is { } fm) settings.Fire = Enum.Parse<FireMode>(fm);
     string[] hats = Environment.GetEnvironmentVariable("HATS")?.Split(',') ?? new[] { "viking", "wizard", "tophat", "crown", "pirate", "party", "helmet", "skull" };
     string[] armor = Environment.GetEnvironmentVariable("ARMORS")?.Split(',') ?? new[] { "plate", "leather", "chain", "gold", "", "plate", "chain", "leather" };
     int i = 0;
@@ -349,6 +355,9 @@ static void Show(string dir, string modeName, int count, int seed)
     if (Environment.GetEnvironmentVariable("STARTRAID") == "1") { g.StartButtonX = 60; g.StartStartRaid(); }
     if (Environment.GetEnvironmentVariable("HOUSES") is { } houses) save.VillageHouses = new[] { int.Parse(houses), int.Parse(houses) };
     if (Environment.GetEnvironmentVariable("LANDMARKS") is { } lm) { save.Landmarks = new[] { int.Parse(lm), int.Parse(lm) }; save.FortLevels = new[] { 4, 4 }; }
+    if (Environment.GetEnvironmentVariable("FORTLEVELS") is { } fl) save.FortLevels = fl.Split(',').Select(int.Parse).ToArray();
+    if (Environment.GetEnvironmentVariable("CULTURES") is { } cu) save.Cultures = cu.Split(',').Select(int.Parse).ToArray();
+    if (Environment.GetEnvironmentVariable("SETFIRE") is { } sf) { for (float t = 0; t < 0.5f; t += Dt) g.Update(Dt); foreach (var team in sf.Split(',')) Console.WriteLine($"fire {team}: {g.SetVillageAlight(int.Parse(team))} houses {g.HousesOf(int.Parse(team))} lm {g.LandmarksOf(int.Parse(team))}"); }
     if (Environment.GetEnvironmentVariable("RAID") is { } raid) { for (float t = 0; t < 1; t += Dt) g.Update(Dt); g.StartRaid(int.Parse(raid)); }
     float step = float.Parse(Environment.GetEnvironmentVariable("STEP") ?? "2.5", CultureInfo.InvariantCulture);
     float warm = float.Parse(Environment.GetEnvironmentVariable("WARM") ?? "0", CultureInfo.InvariantCulture);
@@ -364,6 +373,8 @@ static void Show(string dir, string modeName, int count, int seed)
     {
         for (float t = 0; t < step; t += Dt) g.Update(Dt);
         if (Environment.GetEnvironmentVariable("TRACE") == "1") Console.WriteLine($"{g.Time,5:F1} " + string.Join(" | ", g.Fighters.Select(f => $"{f.Shown} x{f.X,4:F0} {f.State,-7}{(f.Binding ? "BIND" : f.KnockedDown ? "DOWN" : f.Weapon.Shape == WeaponShape.Fists ? "FIST" : "")} cm{f.ChargeMode} vx{f.WalkVX + f.KX,4:F0} h{(f.Horse != null ? 1 : 0)}")));
+        if (Environment.GetEnvironmentVariable("FIRETRACE") == "1") Console.WriteLine($"{g.Time:F1} fires " + string.Join(", ", g.Fires.Select(b => $"t{b.Team} lm{b.Landmark} i{b.Index} x{b.X:F0} burn{b.Burn:F1}/{b.Needed:F0} out{b.Out:F1}")) + $" ruins {g.Ruins.Count}");
+        if (Environment.GetEnvironmentVariable("CLEAR") == "1") foreach (var f in g.Fighters) f.X = g.Width / 2 + (f.Team == 0 ? -40 : 40) + g.Fighters.IndexOf(f) * 10;
         if (Environment.GetEnvironmentVariable("PNG") == "1") { PngFrame(g, Path.Combine(dir, $"{n:D4}.png")); continue; }
         var cv = new SvgCanvas(1.5f);
         Painter.Draw(g, cv);

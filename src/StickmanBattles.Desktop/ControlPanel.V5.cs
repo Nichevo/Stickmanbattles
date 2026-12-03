@@ -139,10 +139,19 @@ internal sealed partial class ControlPanel
         }
         p.Controls.Add(list);
         p.Controls.Add(Heading("Kingdom landmarks"));
-        p.Controls.Add(Note("In teams mode, a team whose fort is a castle builds cottages, and then landmarks, faster when it's ahead. "
-            + "In 1 vs 1 the king's village grows with every challenger beaten. Raiders burn the newest landmark first."));
-        for (int i = 0; i < Game.LandmarkNames.Length; i++)
-            p.Controls.Add(new Label { AutoSize = true, Text = $"{i + 1}. {char.ToUpper(Game.LandmarkNames[i][2])}{Game.LandmarkNames[i][3..]}: {Game.LandmarkPerks[i]}", Margin = new Padding(0, 2, 0, 0) });
+        p.Controls.Add(Note("In teams mode, a team whose fort is a castle builds houses, and then landmarks, faster when it's ahead. "
+            + "In 1 vs 1 the king's village grows with every challenger beaten. Each side is a European or a Japanese kingdom with its own four landmarks. "
+            + "Raiders torch the newest building first, and explosions or fire magic nearby can set it alight."));
+        for (int cul = 0; cul < 2; cul++)
+        {
+            p.Controls.Add(new Label { AutoSize = true, Text = $"{Game.CultureNames[cul]} kingdoms", Font = _bold, Margin = new Padding(0, 6, 0, 0) });
+            for (int i = 0; i < Game.MaxLandmarks; i++)
+            {
+                string name = Game.LandmarkName(cul, i);
+                name = name.StartsWith("a ") ? name[2..] : name;
+                p.Controls.Add(new Label { AutoSize = true, Text = $"{i + 1}. {char.ToUpper(name[0])}{name[1..]}: {Game.LandmarkPerk(cul, i)}", Margin = new Padding(0, 2, 0, 0) });
+            }
+        }
         return new TabPage("Weapons") { Controls = { p } };
     }
 

@@ -1916,58 +1916,8 @@ public static partial class Painter
         var woodDark = new Rgba(90, 60, 35, 235);
         var stone = new Rgba(150, 148, 140, 235);
         var stoneDark = new Rgba(110, 108, 100, 235);
-        float wallH = fort.Level == 1 ? h : 40;
-
-        if (fort.Level == 1)
-        {
-            // A palisade of sharpened stakes.
-            for (float x = x0 + 3; x <= x1 - 3; x += 6)
-            {
-                float sh = h - ((int)(x * 7) % 5);
-                c.FillRect(x - 2.6f, baseY - sh + 4, 5.2f, sh - 4, wood);
-                c.FillPolygon(new[] { new Vec2(x - 2.6f, baseY - sh + 4), new Vec2(x, baseY - sh - 1), new Vec2(x + 2.6f, baseY - sh + 4) }, wood);
-                c.Line(new Vec2(x + 2.6f, baseY - sh + 4), new Vec2(x + 2.6f, baseY), woodDark, 0.8f);
-            }
-            c.FillRect(x0 + 2, baseY - h * 0.45f, w - 4, 3, woodDark);
-        }
-        else
-        {
-            // Stone wall with battlements and a wooden gate.
-            c.FillRect(x0, baseY - wallH, w, wallH, stone);
-            for (float x = x0; x < x1 - 2; x += 10) c.FillRect(x, baseY - wallH - 6, 6, 6, stone);
-            for (int row = 1; row * 9 < wallH; row++)
-            {
-                float y = baseY - row * 9;
-                c.Line(new Vec2(x0, y), new Vec2(x1, y), stoneDark, 0.7f);
-                for (float x = x0 + (row % 2) * 7; x < x1; x += 14) c.Line(new Vec2(x, y), new Vec2(x, y + 9), stoneDark, 0.7f);
-            }
-            float gx = fort.X - outward * w * 0.15f;
-            c.FillRect(gx - 8, baseY - 22, 16, 22, woodDark);
-            c.FillCircle(new Vec2(gx, baseY - 22), 8, woodDark);
-            c.Line(new Vec2(gx, baseY - 30), new Vec2(gx, baseY), wood, 1);
-            if (fort.Level >= 3)
-            {
-                float tx = fort.X + outward * (w / 2 - 11);
-                float th = fort.Level == 3 ? h : h - 10;
-                c.FillRect(tx - 11, baseY - th, 22, th, stone);
-                for (float x = tx - 11; x < tx + 10; x += 8) c.FillRect(x, baseY - th - 6, 5, 6, stone);
-                c.FillRect(tx - 2, baseY - th + 12, 4, 9, new Rgba(40, 40, 50, 220)); // arrow slit
-                c.Line(new Vec2(tx, baseY - th - 6), new Vec2(tx, baseY - th - 30), woodDark, 1.4f);
-                Flag(g, c, new Vec2(tx, baseY - th - 30), 20, 11, team, -outward);
-            }
-            if (fort.Level >= 4)
-            {
-                float tx = fort.X - outward * (w / 2 - 9);
-                c.FillRect(tx - 9, baseY - h * 0.75f, 18, h * 0.75f, stone);
-                c.FillPolygon(new[] { new Vec2(tx - 11, baseY - h * 0.75f), new Vec2(tx, baseY - h * 0.75f - 18), new Vec2(tx + 11, baseY - h * 0.75f) }, team.Darker(0.8f));
-            }
-        }
-        if (fort.Level <= 2)
-        {
-            float fx = fort.X;
-            c.Line(new Vec2(fx, baseY - wallH - 2), new Vec2(fx, baseY - wallH - 26), woodDark, 1.4f);
-            Flag(g, c, new Vec2(fx, baseY - wallH - 26), 17, 10, team, -outward);
-        }
+        if (g.CultureOf(fort.Team) == Game.Japanese) DrawFortJapanese(g, c, fort);
+        else DrawFortEuropean(g, c, fort);
         if (fort.Flash > 0) c.FillRect(x0, baseY - h, w, h, new Rgba(255, 255, 255, 90));
         if (fort.Hp < fort.MaxHp - 0.5f)
         {
@@ -2099,40 +2049,41 @@ public static partial class Painter
     /// and a villager pottering between them.</summary>
     private static void DrawVillage(Game g, ICanvas c, int team, Rgba color)
     {
+        foreach (var r in g.Ruins) if (r.Team == team) DrawRuin(g, c, r);
         int n = g.HousesOf(team);
         if (n == 0) return;
-        for (int j = 0; j < g.LandmarksOf(team); j++) DrawLandmark(g, c, team, j, color);
+        int culture = g.CultureOf(team);
         float gy = g.Ground;
-        var wall = new Rgba(225, 205, 170, 235);
-        var wallEdge = new Rgba(150, 120, 85, 235);
-        var roof = color.Darker(0.8f).WithAlpha(0.92f);
         bool lit = g.Night > 0.4f;
+        Rising? RisingAt(bool landmark, int i) => g.RisingBuildings.FirstOrDefault(r => r.Team == team && r.Landmark == landmark && r.Index == i);
+        void Frame(float x, float halfW, float top)
+        {
+            // just the timber frame, before the walls go up
+            var t = TimberLight;
+            c.FillRect(x - halfW, gy - 2, halfW * 2, 2, StoneMid);
+            for (float fx = x - halfW; fx <= x + halfW + 0.1f; fx += halfW) c.Line(new Vec2(fx, gy), new Vec2(fx, gy - top * 0.6f), t, 1.4f);
+            c.Line(new Vec2(x - halfW, gy - top * 0.6f), new Vec2(x + halfW, gy - top * 0.6f), t, 1.2f);
+            c.Line(new Vec2(x - halfW, gy), new Vec2(x, gy - top * 0.6f), t, 0.8f);
+        }
+        for (int j = 0; j < g.LandmarksOf(team); j++)
+        {
+            var r = RisingAt(true, j);
+            var (hw, top) = BuildingSize(true, culture, j);
+            if (r != null && g.Time - r.Start < Rising.Time * 0.4f) Frame(g.LandmarkX(team, j), hw, top);
+            else DrawLandmark(g, c, team, j, color);
+            if (r != null) DrawScaffold(g, c, r, hw, top);
+        }
         for (int i = 0; i < n; i++)
         {
             float x = g.VillageHouseX(team, i);
-            float w = i % 2 == 0 ? 22 : 18, h = i % 3 == 1 ? 18 : 15;
-            c.FillRect(x - w / 2 - 1, gy - h - 1, w + 2, h + 1, Halo.WithAlpha(0.8f));
-            c.FillRect(x - w / 2, gy - h, w, h, wall);
-            c.Line(new Vec2(x - w / 2, gy - h), new Vec2(x - w / 2, gy), wallEdge, 1);
-            c.Line(new Vec2(x + w / 2, gy - h), new Vec2(x + w / 2, gy), wallEdge, 1);
-            // chimney, then the roof over it
-            float chx = x + (i % 2 == 0 ? w * 0.25f : -w * 0.25f);
-            c.FillRect(chx - 2, gy - h - 11, 4, 8, new Rgba(140, 110, 90, 235));
-            c.FillPolygon(new[] { new Vec2(x - w / 2 - 4, gy - h + 1), new Vec2(x, gy - h - 12), new Vec2(x + w / 2 + 4, gy - h + 1) }, Halo.WithAlpha(0.8f));
-            c.FillPolygon(new[] { new Vec2(x - w / 2 - 3, gy - h), new Vec2(x, gy - h - 11), new Vec2(x + w / 2 + 3, gy - h) }, roof);
-            // door and window
-            c.FillRect(x - 3, gy - 8, 6, 8, new Rgba(110, 75, 45, 240));
-            var win = lit ? new Rgba(255, 210, 110, 250) : new Rgba(150, 190, 215, 230);
-            c.FillRect(x + (i % 2 == 0 ? 5 : -9), gy - h + 4, 4, 4, win);
-            if (lit) c.FillCircle(new Vec2(x + (i % 2 == 0 ? 7 : -7), gy - h + 6), 6, new Rgba(255, 200, 90, 50));
-            // smoke
-            for (int k = 0; k < 3; k++)
-            {
-                float t = (g.Time * 0.4f + k / 3f + i * 0.37f) % 1f;
-                var puff = new Vec2(chx + MathF.Sin(t * 5 + i) * 3 + t * 6, gy - h - 12 - t * 26);
-                c.FillCircle(puff, 1.5f + t * 3, new Rgba(200, 200, 205, (byte)(120 * (1 - t))));
-            }
+            var r = RisingAt(false, i);
+            if (r != null && g.Time - r.Start < Rising.Time * 0.4f) Frame(x, 9, 24);
+            else if (culture == Game.Japanese) DrawHouseJapanese(g, c, x, i, color, lit, gy);
+            else DrawHouseEuropean(g, c, x, i, color, lit, gy);
+            if (r != null) DrawScaffold(g, c, r, 9, 24);
         }
+        int outward = team == 0 ? -1 : 1;
+        foreach (var f in g.Fires) if (f.Team == team) DrawBuildingFire(g, c, f, outward);
         if (n >= 2)
         {
             // a villager strolls between the first and last cottage
@@ -2148,6 +2099,7 @@ public static partial class Painter
             c.Line(hip, hip + new Vec2(0, -7), ink, 1.3f);
             c.Line(hip + new Vec2(0, -6), hip + new Vec2(d * 3, -2), ink, 1.1f);
             c.FillCircle(hip + new Vec2(0, -9.5f), 2.4f, ink);
+            if (culture == Game.Japanese) c.FillPolygon(new[] { hip + new Vec2(-4.5f, -10), hip + new Vec2(0, -14), hip + new Vec2(4.5f, -10) }, new Rgba(200, 170, 100, 240));
             c.Line(hip + new Vec2(d * 3, -2), hip + new Vec2(d * 3, 4), new Rgba(150, 110, 60, 230), 1);   // a basket handle
         }
     }

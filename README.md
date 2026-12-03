@@ -19,6 +19,31 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.1 (part 2: the kingdoms)
+
+![A European and a Japanese village on fire: one is saved by the bucket chain, one burns to ruins](docs/v61-fire.gif)
+
+* **Two cultures:** each side of the arena is a **European** or a **Japanese** kingdom, picked at random when a side starts from
+  a bare fort (or set it: Random, One of each, Both European, Both Japanese). A side that's sacked back to nothing may come back as
+  the other culture.
+* **Smaller castles that grow in style:** European palisade, stone wall with a portcullis, round tower with a slate cone, then a full
+  castle with a keep and a long banner. Japanese bamboo fence with nobori banners, plaster wall on a stone base, a two-storey turret,
+  then a three-storey keep with sweeping roofs and gold roof fish. Houses are smaller too: half-timbered cottages, or townhouses with
+  slatted fronts, team-coloured noren curtains and paper lanterns.
+* **Four special buildings each, with their own skills:**
+  * European: **forge** (hit 6% harder, weapons wear slower), **stables** (a quarter of fighters ride back in on a horse),
+    **great hall** (a war horn now and then inspires the whole team), **siege workshop** (raids always bring a tougher siege engine).
+  * Japanese: **swordsmith** (hit 6% harder, blades almost never snap), **dojo** (+25% XP and quicker swings),
+    **shrine** (heal between fights, more second winds), **fire watchtower** (fight 15% harder at home, rings the bell on raiders,
+    and puts out fires fast).
+* **Culture weapons:** about half the time a fighter comes back with its kingdom's own weapons: longswords, axes, warhammers and
+  shields, or katanas, spears, glaives and bows.
+* **Fire:** raiders who sack a palisade torch the newest building, and explosions or fire magic near a village can set it alight.
+  Villagers form a bucket chain (rain helps); if they lose, it burns down to smoking ruins and is rebuilt later, with scaffolding and
+  a builder hammering away. The castle itself never burns. Fire is **Off**, **Light** (the default) or **Harsh** in the settings.
+
+![The castles at each level, European on top and Japanese below](docs/v61-castles.png)
+
 ## New in v6.0 (part 1: the fighting)
 
 * **Duels, not pile-ons:** in team fights each fighter picks an enemy nobody on their team is already fighting, so a 2 v 2 becomes

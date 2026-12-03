@@ -80,6 +80,7 @@ public sealed partial class Game
 
     private void FlameAt(Vec2 at, int count)
     {
+        MaybeIgniteAt(at, 0.004f * count);
         for (int i = 0; i < count; i++)
         {
             float life = _rng.Range(0.25f, 0.5f);
@@ -94,6 +95,7 @@ public sealed partial class Game
 
     private void Explosion(Vec2 at)
     {
+        MaybeIgniteAt(at, 0.35f);
         for (int i = 0; i < 30; i++)
         {
             float life = _rng.Range(0.3f, 0.7f);

@@ -129,6 +129,8 @@ public sealed class SaveData
     public int[] VillageHouses { get; set; } = { 0, 0 };
     /// <summary>Landmarks each team has built after its village (blacksmith, chapel, training yard, watchtower, great hall).</summary>
     public int[] Landmarks { get; set; } = { 0, 0 };
+    /// <summary>v6.1: each team's culture (0 European, 1 Japanese; -1 not picked yet).</summary>
+    public int[] Cultures { get; set; } = { -1, -1 };
     /// <summary>Today's challenge (see Game.Challenges).</summary>
     public string ChallengeDay { get; set; } = "";
     public string ChallengeKind { get; set; } = "";
@@ -166,6 +168,8 @@ public sealed class SaveData
 }
 
 public enum ArenaSize { Strip, Half, FullScreen }
+public enum KingdomStyle { Random, OneOfEach, European, Japanese }
+public enum FireMode { Off, Light, Harsh }
 public enum TerrainMode { None, Generated, Windows, Both }
 public enum Hemisphere { Auto, North, South }
 public enum Backdrop { None, Colosseum, Castle, Trench, MoonBase, Auto }
@@ -263,6 +267,12 @@ public sealed class Settings
     public bool Injuries { get; set; } = true;
     /// <summary>v6: in team fights, fighters pair off into one-on-one duels.</summary>
     public bool PairOff { get; set; } = true;
+    /// <summary>v6.1: which look each side's kingdom gets (European castles or Japanese castles).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomStyle Kingdoms { get; set; } = KingdomStyle.Random;
+    /// <summary>v6.1: buildings can catch fire, burn down to ruins and be rebuilt.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public FireMode Fire { get; set; } = FireMode.Light;
+    /// <summary>v6.1: each kingdom's fighters lean towards its own weapons (longswords and axes, or katanas and spears).</summary>
+    public bool CultureWeapons { get; set; } = true;
     public int Fps { get; set; } = 60;
 
     // reactions

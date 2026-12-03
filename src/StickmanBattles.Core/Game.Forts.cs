@@ -9,8 +9,8 @@ public sealed class Fort
     public float Hp;
     public float Progress;         // building towards the next level
     public float Flash;
-    public float Width => 46 + Level * 12;
-    public float Height => Level switch { 1 => 34, 2 => 44, 3 => 70, _ => 92 };
+    public float Width => 42 + Level * 10;
+    public float Height => Level switch { 1 => 30, 2 => 38, 3 => 60, _ => 78 };
     public float MaxHp => 60 + 35 * Level;
 }
 
@@ -20,6 +20,7 @@ public sealed partial class Game
     public int RaidTeam { get; private set; } = -1;
     private float _raidUntil, _raidTimer = 45;
     private readonly int[] _fortKOs = new int[2];
+    private KingdomStyle _kingdomStyle;
 
     public bool FortsOn => Settings.Forts && Mode == GameMode.Teams && Tournament == null;
     public static readonly Rgba[] TeamColors = { new(215, 40, 40), new(40, 95, 230) };
@@ -36,6 +37,7 @@ public sealed partial class Game
         if (Forts.Length == 0)
         {
             Forts = new[] { new Fort { Team = 0 }, new Fort { Team = 1 } };
+            AssignCultures();
             for (int i = 0; i < 2; i++)
             {
                 Forts[i].Level = Math.Clamp(Save.FortLevels.ElementAtOrDefault(i), 1, 4);
@@ -43,6 +45,7 @@ public sealed partial class Game
                 _fortKOs[i] = TeamKOs[i];
             }
         }
+        if (Settings.Kingdoms != _kingdomStyle) { _kingdomStyle = Settings.Kingdoms; AssignCultures(); }
         foreach (var fort in Forts)
         {
             fort.X = fort.Team == 0 ? 6 + fort.Width / 2 : Width - 6 - fort.Width / 2;
@@ -52,6 +55,7 @@ public sealed partial class Game
             _fortKOs[fort.Team] = TeamKOs[fort.Team];
             // the team that's ahead builds faster
             int lead = TeamKOs[fort.Team] - TeamKOs[1 - fort.Team];
+            if (_fires.Any(b => b.Team == fort.Team && b.Out <= 0)) kos = 0; // too busy fighting the fire to build
             fort.Progress += dt * 0.15f + kos * 8 * (1 + Math.Clamp(lead, 0, 20) * 0.04f);
             if (fort.Level == 4 && fort.Progress >= (Save.VillageHouses.ElementAtOrDefault(fort.Team) >= MaxHouses ? 320 : 160) && Settings.Villages) BuildHouse(fort);
             if (fort.Level < 4 && fort.Progress >= 40 * fort.Level)
@@ -59,7 +63,7 @@ public sealed partial class Game
                 fort.Progress = 0;
                 fort.Level++;
                 fort.Hp = fort.MaxHp;
-                string what = fort.Level switch { 2 => "a stone wall", 3 => "a tower", _ => "a castle" };
+                string what = FortWord(fort.Team, fort.Level);
                 AddText($"{TeamName(fort.Team)} team builds {what}!", new Vec2(fort.X + (fort.Team == 0 ? 60 : -60), Ground - fort.Height - 30), 10, TeamColors[fort.Team], life: 2.2f);
                 Emit(SoundKind.Bell, 0.3f, fort.X);
                 Announce($"The {TeamName(fort.Team).ToLowerInvariant()} team builds {what}.", TeamColors[fort.Team]);
@@ -95,6 +99,7 @@ public sealed partial class Game
         Emit(SoundKind.Bell, 0.4f, target.X);
         Announce($"Raid! The {TeamName(team).ToLowerInvariant()} team charges the {TeamName(1 - team).ToLowerInvariant()} fort!", TeamColors[team]);
         MaybeRollOutSiege(team);
+        RingTheBell(1 - team);
         foreach (var f in raiders) Say(f, SayWhen.Greet, null, 0.5f);
         return true;
     }
@@ -207,6 +212,7 @@ public sealed partial class Game
         Challenge("sack", by);
         fort.Hp = fort.MaxHp * 0.5f;
         SaveFortLevels();
+        MaybeNewCulture(fort.Team);
         foreach (var f in Fighters.Where(f => f.Raiding)) { GainXp(f, 15); Say(f, SayWhen.Win, null, 0.5f); }
         TeamKOs[by.Team] += 2;
         EndRaid(null);

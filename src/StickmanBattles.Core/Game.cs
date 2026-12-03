@@ -213,6 +213,7 @@ public sealed partial class Game
         UpdateWeather(dt);
         UpdateLoot(dt);
         UpdateKingdomPerks(dt);
+        UpdateFires(dt);
         UpdateMonsters(dt);
         UpdateBuilding(dt);
         UpdateChallenge(dt);

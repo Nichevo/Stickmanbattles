@@ -108,6 +108,7 @@ public sealed partial class Game
     private bool MaybeBreakWeapon(Fighter att, Fighter def, Vec2 at, float chance)
     {
         if (def.IsBoss || def.Legend != null || !Fragile(def.Weapon) || ClassOf(att.Weapon) != WeaponClass.Heavy || _rng.NextDouble() > chance) return false;
+        if (Has(def, LandmarkKind.Swordsmith) && _rng.NextDouble() < 0.8) return false; // a smith's blade bends and holds
         SnapWeapon(att, def, at);
         return true;
     }

@@ -51,6 +51,7 @@ public sealed partial class Game
         float m = 1;
         if (f.WindedUntil > Time) m *= 1.45f;
         if (f.ArmHurt > 0) m *= 1.25f;
+        if (Has(f, LandmarkKind.Dojo)) m *= 0.92f;
         return m;
     }
 
@@ -60,7 +61,7 @@ public sealed partial class Game
         if (f.SecondWindUsed || !f.Alive || f.IsBoss || f.Legend != null || f.MaxHp <= 0 || f.Hp >= f.MaxHp * 0.25f) return;
         f.SecondWindUsed = true;
         bool gift = f.G?.Gifts.Contains("Second wind") == true;
-        if (!gift && _rng.NextDouble() > 0.35) return;
+        if (!gift && _rng.NextDouble() > (Has(f, LandmarkKind.Shrine) ? 0.6 : 0.35)) return;
         SecondWinds++;
         f.Hp += f.MaxHp * (gift ? 0.2f : 0.15f);
         f.Stamina = Math.Max(f.Stamina, 80);
@@ -156,6 +157,8 @@ public sealed partial class Game
         if (def.WearOn != w) { def.WeaponWear = 0; def.WearOn = w; }
         float hit = dmg * WeaponWearMul;
         if (ClassOf(att.Weapon) == WeaponClass.Heavy) hit *= 2.5f;
+        if (Has(def, LandmarkKind.Forge)) hit *= 0.6f;
+        if (Has(def, LandmarkKind.Swordsmith)) hit *= 0.4f;
         def.WeaponWear += hit / (Fragile(w) ? 45f : 80f);
         if (def.WeaponWear < 1) return false;
         SnapWeapon(att, def, at);

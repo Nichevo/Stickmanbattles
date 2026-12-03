@@ -584,7 +584,7 @@ public sealed partial class Game
     private void GainXp(Fighter f, int amount)
     {
         if (f.IsBoss || amount <= 0) return;
-        if (PerksOf(f) >= 3) amount = (int)MathF.Ceiling(amount * 1.25f);
+        if (Has(f, LandmarkKind.Dojo)) amount = (int)MathF.Ceiling(amount * 1.25f);
         int before = f.Level;
         f.Record.Xp += amount;
         if (f.Level <= before) return;
@@ -607,6 +607,7 @@ public sealed partial class Game
     {
         bool foesShoot = Fighters.Any(o => o != f && o.Alive && !o.IsBoss && Enemies(f, o) && o.Weapon.Ranged);
         f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras, foesShoot ? 0.1f : Armory.RangedWeight);
+        MaybeCultureLoadout(f);
         f.Hp = f.MaxHp;
         f.Loaded = true;
         f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;
@@ -641,5 +642,6 @@ public sealed partial class Game
         AddText($"{f.Shown} returns with {f.Loadout.Describe}!", new Vec2(right ? Width - 130 : 130, Ground - 120), 10, f.Color, life: 2.5f);
         Emit(SoundKind.Bell, 0.25f, f.X);
         MaybeBringPet(f);
+        if (Settings.Mounts && f.Horse == null && Has(f, LandmarkKind.Stables) && _rng.NextDouble() < 0.25) GiveHorse(f);
     }
 }
