@@ -154,7 +154,7 @@ internal static class Program
                     float speed = Math.Clamp(_settings.GameSpeed, 0.1f, 5f);
                     acc += frame * speed;
                     int steps = 0;
-                    while (acc >= step && steps++ < 8) { _game.Update((float)step); acc -= step; }
+                    while (acc >= step && steps++ < 8) { StepGame((float)step); acc -= step; }
                     if (acc > step) acc = 0;
                 }
                 if (!_hidden && !_away && !_interactive) ReactToInput(now);
@@ -189,6 +189,23 @@ internal static class Program
             _canvas.Dispose();
             _surface?.Dispose(); _skia?.Dispose();
             _overlay.Dispose();
+        }
+    }
+
+    private static double _lastTrouble = -999;
+
+    /// <summary>One tick. If something goes wrong in the fight, note it and start a fresh one instead of closing the app.</summary>
+    private static void StepGame(float dt)
+    {
+        try { _game.Update(dt); }
+        catch (Exception ex)
+        {
+            double now = _clock.Elapsed.TotalSeconds;
+            if (now - _lastTrouble < 60) throw;   // it keeps happening: give up and say so
+            _lastTrouble = now;
+            try { File.WriteAllText(Path.Combine(_dataDir, "crash.txt"), ex.ToString()); } catch { }
+            TrySave();
+            NewGame();
         }
     }
 

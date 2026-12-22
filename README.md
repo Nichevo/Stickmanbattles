@@ -32,6 +32,8 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
   Ctrl+Alt+H brings them back over it.
 * **Pick a screen:** with more than one monitor, choose which one they fight on (Game tab or the tray menu). If it's unplugged they
   move to the main one until it's back.
+* **Fixed:** a biplane's bomb deciding a tournament match could crash the game (new in v6.1.2). If a fight ever does go wrong, the game now
+  starts a fresh one instead of closing.
 
 ## New in v6.1.2
 
