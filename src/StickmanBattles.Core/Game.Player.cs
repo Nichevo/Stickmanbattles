@@ -22,9 +22,16 @@ public sealed partial class Game
         return best;
     }
 
-    public void Grab(Fighter f)
+    /// <summary>Dragons, tanks and kraken arms are too big to pick up, and you can't reach a burrowed mole.</summary>
+    public static bool CanGrab(Fighter f) => f.State is not (FState.Dead or FState.Entering or FState.Waiting) && !f.Burrowed
+        && !(f.IsBoss && f.BossKind is BossKind.Dragon or BossKind.Tank or BossKind.Tentacle);
+
+    /// <summary>Picks a fighter up. False if it can't be.</summary>
+    public bool Grab(Fighter f)
     {
-        if (f.State is FState.Dead or FState.Entering or FState.Waiting) return;
+        if (!CanGrab(f)) return false;
+        foreach (var t in Fighters) if (t.Grabbed == f) t.Grabbed = null;   // snatched from the kraken
+        f.ClimbTop = -1; f.Climbing = false; f.Perch = null;
         f.FlushDecisions(Learning);
         f.SetState(FState.Grabbed);
         f.PendingBlock = 0; f.Combo = 0; f.KX = 0; f.HopY = 0;
@@ -32,6 +39,7 @@ public sealed partial class Game
         AddText(_rng.Next(4) switch { 0 => "hey!", 1 => "put me down!", 2 => "not again...", _ => "whoa!" },
             new Vec2(f.X, Ground - f.Y - f.Height - 25), 9, f.Color);
         Emit(SoundKind.Jump, 0.3f, f.X);
+        return true;
     }
 
     /// <summary>Moves a grabbed fighter so it hangs from the mouse by its head.</summary>
@@ -121,7 +129,9 @@ public sealed partial class Game
                 p.Taken = true;
                 if (p.Chest) { OpenChest(f, p); break; }
                 if (p.Food) { EatFood(f, p); break; }
-                f.Loadout = p.Loadout;
+                // a weapon without a shield doesn't make you drop the shield you have (unless it takes both hands)
+                if (p.Loadout.Shield != null) f.ShieldWear = 0;
+                f.Loadout = p.Loadout.Shield != null || p.Loadout.Weapon.TwoHanded ? p.Loadout : p.Loadout with { Shield = f.Shield };
                 f.Loaded = true;
                 if (p.Owner == f) { f.DroppedWeapon = null; Say(f, "Mine!", 0.5f); }
                 AddText($"{f.Shown} grabs the {p.Loadout.Describe}!", new Vec2(f.X, Ground - f.Y - 125), 10, f.Color, life: 1.8f);
@@ -148,7 +158,7 @@ public sealed partial class Game
             int away = p.X < f.X ? 1 : -1;
             f.FlushDecisions(Learning);
             f.SetState(FState.Dodge, 0.22f);
-            f.Rolling = false; f.Ducking = false; f.ClearAilments();
+            f.Rolling = false; f.Ducking = false; f.PendingBlock = 0;
             f.KX = away * 300;
             f.FlinchCooldown = 3;
             AddText(_rng.Next(3) switch { 0 => "!", 1 => "eek!", _ => "watch it!" }, new Vec2(f.X, Ground - f.Y - f.Height - 20), 9, f.Color);

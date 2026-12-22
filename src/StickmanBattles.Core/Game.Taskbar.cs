@@ -42,7 +42,7 @@ public sealed partial class Game
         {
             EndStartRaid(false);
         }
-        else if (Settings.TaskbarEvents && Boss == null && Tournament == null && RaidTeam < 0)
+        else if (Settings.TaskbarEvents && !BigEventOn && RaidTeam < 0)
         {
             _startRaidTimer -= dt;
             if (_startRaidTimer <= 0) StartStartRaid();
@@ -63,7 +63,7 @@ public sealed partial class Game
     /// <summary>Everybody drops what they're doing and charges the Start button.</summary>
     public void StartStartRaid()
     {
-        if (StartRaidOn || Boss != null || Tournament != null) return;
+        if (BigEventOn) return;
         _startRaidUntil = Time + 22;
         _startRaidTimer = _rng.Range(600f, 1200f);
         StartButtonHits = 0;

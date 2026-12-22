@@ -72,7 +72,7 @@ public sealed partial class Game
             // hold them up high, wriggling, then fling
             var tip = TentacleTip(t);
             g.X = Math.Clamp(tip.X, 12, Width - 12); g.Y = Math.Max(0, Ground - tip.Y - 30); g.FloorY = 0;
-            if (!g.Alive || t.StateTime > 1.6f) ReleaseGrab(t, throwIt: true);
+            if (!g.Alive || Time > t.GrabUntil) ReleaseGrab(t, throwIt: true);
             return;
         }
         t.LegendTimer -= dt;
@@ -84,7 +84,9 @@ public sealed partial class Game
         if (Math.Abs(target.X - t.X) < 90 && _rng.NextDouble() < 0.35 && !target.IsBoss && target.MechHp <= 0)
         {
             t.Grabbed = target;
+            t.GrabUntil = Time + 1.6f;
             target.SetState(FState.Grabbed);
+            target.ClimbTop = -1; target.Climbing = false;
             target.Airborne = false;
             t.StateTime = 0;
             AddText("GRABBED!", new Vec2(target.X, Ground - target.Y - 90), 11, new Rgba(150, 60, 90));
@@ -124,7 +126,7 @@ public sealed partial class Game
         g.Airborne = true;
         g.FallStartY = g.Y;
         g.VY = throwIt ? 380 : 0;
-        g.JumpVX = throwIt ? (g.X < Width / 2 ? 1 : -1) * 320 : 0;
+        g.JumpVX = g.ThrowVX = throwIt ? (g.X < Width / 2 ? 1 : -1) * 320 : 0;
         if (throwIt)
         {
             g.Hp -= 8;

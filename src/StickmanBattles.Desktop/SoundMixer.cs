@@ -66,7 +66,7 @@ internal sealed class SoundMixer : IDisposable
 
     public void Play(SoundKind kind, float volume, float pan)
     {
-        if (_volume() <= 0) return;
+        if (_volume() <= 0 || _requests.Count > 64) return;   // (nothing empties the queue while there's no audio device)
         _requests.Enqueue((kind, volume, pan));
     }
 
@@ -77,7 +77,19 @@ internal sealed class SoundMixer : IDisposable
             wFormatTag = 1, nChannels = Channels, nSamplesPerSec = Rate, wBitsPerSample = 16,
             nBlockAlign = Channels * 2, nAvgBytesPerSec = Rate * Channels * 2,
         };
-        if (waveOutOpen(out _hwo, 0xFFFFFFFF, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) != 0) return; // no audio device: stay silent
+        while (_running)
+        {
+            if (waveOutOpen(out _hwo, 0xFFFFFFFF, ref fmt, IntPtr.Zero, IntPtr.Zero, 0) == 0) PlayUntilLost();
+            // No audio device, or it was unplugged: stay silent and look again in a few seconds.
+            _requests.Clear();
+            for (int i = 0; i < 30 && _running; i++) Thread.Sleep(100);
+        }
+    }
+
+    /// <summary>Feeds the open device until the app closes or the device goes away.</summary>
+    private void PlayUntilLost()
+    {
+        bool lost = false;
         int hdrSize = Marshal.SizeOf<WAVEHDR>();
         int bytes = BufferFrames * Channels * 2;
         for (int i = 0; i < BufferCount; i++)
@@ -87,16 +99,16 @@ internal sealed class SoundMixer : IDisposable
             Marshal.StructureToPtr(new WAVEHDR { lpData = _data[i], dwBufferLength = (uint)bytes }, _headers[i], false);
             waveOutPrepareHeader(_hwo, _headers[i], hdrSize);
             Fill(i);
-            waveOutWrite(_hwo, _headers[i], hdrSize);
+            lost |= waveOutWrite(_hwo, _headers[i], hdrSize) != 0;
         }
-        while (_running)
+        while (_running && !lost)
         {
             for (int i = 0; i < BufferCount; i++)
             {
                 var h = Marshal.PtrToStructure<WAVEHDR>(_headers[i]);
                 if ((h.dwFlags & WHDR_DONE) == 0) continue;
                 Fill(i);
-                waveOutWrite(_hwo, _headers[i], hdrSize);
+                if (waveOutWrite(_hwo, _headers[i], hdrSize) != 0) { lost = true; break; }
             }
             Thread.Sleep(4);
         }

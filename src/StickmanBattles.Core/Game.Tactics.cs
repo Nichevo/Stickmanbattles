@@ -184,6 +184,7 @@ public sealed partial class Game
     {
         if (loser.Alien is { } ak && NaturalWeapon(ak)) return;   // you can't pick up jaws
         if (loser.IsBoss && loser.BossKind is BossKind.Dragon or BossKind.Tank or BossKind.Tentacle || loser.Legend?.Key == "hydra") return;
+        if (loser.Weapon.Shape == WeaponShape.Fists) return;
         if (!loser.IsBoss && _rng.NextDouble() > 0.35) return;
         Pickups.Add(new Pickup
         {

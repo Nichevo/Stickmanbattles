@@ -17,6 +17,22 @@ public sealed class BrainData
 {
     public Dictionary<string, double[]> Q { get; set; } = new();
     public Dictionary<string, int[]> N { get; set; } = new();
+
+    /// <summary>
+    /// There's an entry for every pair of loadouts a fighter has ever met, so the table (and the save file) would grow for
+    /// as long as you play. Past MaxSituations, the least practised matchups are forgotten; the general lessons always stay.
+    /// </summary>
+    public void Trim()
+    {
+        if (Q.Count <= MaxSituations) return;
+        foreach (var key in Q.Keys.Where(k => k.Contains('>')).OrderBy(k => N.TryGetValue(k, out var n) ? n.Sum() : 0).Take(Q.Count - MaxSituations * 3 / 4).ToList())
+        {
+            Q.Remove(key);
+            N.Remove(key);
+        }
+    }
+
+    public const int MaxSituations = 2000;
 }
 
 /// <summary>A pending choice that is waiting to see how it turned out.</summary>

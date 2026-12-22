@@ -59,6 +59,8 @@ internal sealed partial class ControlPanel : Form
     private int _listVersion = -1;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private readonly Font _bold;
+    private readonly List<Action> _sync = new();   // sets each control to match _s
+    private string? _shownFighter;
 
     private readonly Label _status = new() { AutoSize = true, ForeColor = Color.DimGray, Padding = new Padding(0, 4, 0, 4) };
     private readonly Button _pause = new() { AutoSize = true };
@@ -187,6 +189,7 @@ internal sealed partial class ControlPanel : Form
     {
         var c = new CheckBox { Text = text, AutoSize = true, Checked = get(_s) };
         c.CheckedChanged += (_, _) => Change(s => set(s, c.Checked));
+        _sync.Add(() => c.Checked = get(_s));
         return c;
     }
 
@@ -194,8 +197,9 @@ internal sealed partial class ControlPanel : Form
     {
         var combo = Dropdown();
         foreach (var o in options) combo.Items.Add(o.Text);
-        int idx = Array.FindIndex(options, o => EqualityComparer<T>.Default.Equals(o.Value, get(_s)));
-        combo.SelectedIndex = Math.Max(0, idx);
+        int Current() => Math.Max(0, Array.FindIndex(options, o => EqualityComparer<T>.Default.Equals(o.Value, get(_s))));
+        combo.SelectedIndex = Current();
+        _sync.Add(() => { if (!combo.DroppedDown) combo.SelectedIndex = Current(); });
         combo.SelectedIndexChanged += (_, _) => Change(s => set(s, options[combo.SelectedIndex].Value));
         return Row(Lbl(label, 150), combo);
     }
@@ -205,6 +209,7 @@ internal sealed partial class ControlPanel : Form
         var bar = new TrackBar { Minimum = min, Maximum = max, Value = Math.Clamp(get(_s), min, max), Width = 230, TickStyle = TickStyle.None, AutoSize = false, Height = 28 };
         var value = Lbl(show(bar.Value));
         bar.ValueChanged += (_, _) => { value.Text = show(bar.Value); Change(s => set(s, bar.Value)); };
+        _sync.Add(() => bar.Value = Math.Clamp(get(_s), min, max));
         return Row(Lbl(label, 150), bar, value);
     }
 
@@ -519,17 +524,14 @@ internal sealed partial class ControlPanel : Form
         _pause.Text = snap.Paused ? "Resume" : "Pause";
         _soundState.Text = snap.Muted || !snap.Settings.SoundOn ? "Sound is off." : $"Sound is on at {snap.Settings.Volume * 100:0}%.";
         _points.Text = $"You have {snap.Points} points (best ever {snap.BestPoints})." + (snap.OpenBet != null ? $"   Riding: {snap.OpenBet}" : snap.BetsOpen ? "   Bets are open!" : "   Bets are closed until the next fight.");
-        // Sound on/off can be changed by the hotkey too: keep the checkbox in step.
-        if ((DateTime.UtcNow - _lastLocalChange).TotalSeconds > 1.5 && (_s.SoundOn != snap.Settings.SoundOn || _s.ShowLeaderboard != snap.Settings.ShowLeaderboard))
+        // Pick up changes made elsewhere (tray menu, hotkeys) so the next change here doesn't undo them, and show them.
+        if ((DateTime.UtcNow - _lastLocalChange).TotalSeconds > 1.5)
         {
             _s = snap.Settings.Clone();
             _loading = true;
-            SyncChecks(this);
+            foreach (var sync in _sync) sync();
             _loading = false;
         }
-
-        // Pick up changes made elsewhere (tray menu, hotkeys) so the next change here doesn't undo them.
-        if ((DateTime.UtcNow - _lastLocalChange).TotalSeconds > 1.5) _s = snap.Settings.Clone();
 
         RefreshV5(snap);
 
@@ -592,28 +594,18 @@ internal sealed partial class ControlPanel : Form
             + Top(f => f.BossKills, "Most bosses slain") + Top(f => f.Parries, "Most parries") + Top(f => f.Level, "Highest level");
     }
 
-    private void SyncChecks(Control root)
-    {
-        foreach (Control c in root.Controls)
-        {
-            if (c is CheckBox cb && cb != _autoGear && cb != _robot)
-            {
-                if (cb.Text == "Sound on") cb.Checked = _s.SoundOn;
-                else if (cb.Text.StartsWith("Leaderboard")) cb.Checked = _s.ShowLeaderboard;
-            }
-            SyncChecks(c);
-        }
-    }
-
     private void ShowFighter(PanelSnapshot? snap)
     {
         if (snap == null) return;
         var f = snap.Fighters.FirstOrDefault(x => x.Id == _selectedFighter);
         if (f == null) { _fighterInfo.Text = "Pick a fighter above to rename it, dress it, or give it a dog."; return; }
         _loading = true;
-        _rename.Text = f.Shown;
+        // This runs after every knockout: don't wipe a name you're half way through typing, or a list you have open.
+        if (_shownFighter != f.Id || !_rename.Focused) _rename.Text = f.Shown;
+        _shownFighter = f.Id;
         void Pick(ComboBox c, GearSlot slot, string id)
         {
+            if (c.DroppedDown) return;
             var options = GearCatalog.All.Where(g => g.Slot == slot).ToList();
             c.SelectedIndex = id == "" ? 0 : options.FindIndex(g => g.Id == id) + 1;
         }
@@ -622,8 +614,8 @@ internal sealed partial class ControlPanel : Form
         Pick(_cape, GearSlot.Cape, f.Cape);
         _autoGear.Checked = f.AutoGear;
         _robot.Checked = f.Robot;
-        _trait.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllTraits, t => t.ToString() == f.Trait));
-        _style.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllStyles, t => t.ToString() == f.Style));
+        if (!_trait.DroppedDown) _trait.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllTraits, t => t.ToString() == f.Trait));
+        if (!_style.DroppedDown) _style.SelectedIndex = Math.Max(0, Array.FindIndex(Game.AllStyles, t => t.ToString() == f.Style));
         _loading = false;
         ShowFighterInfo(snap);
     }

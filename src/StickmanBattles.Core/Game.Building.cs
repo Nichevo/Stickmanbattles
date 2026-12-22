@@ -24,6 +24,7 @@ public sealed partial class Game
 {
     public List<Barricade> Barricades { get; } = new();
     public List<Ladder> Ladders { get; } = new();
+    /// <summary>Damaged ledges: what each looked like whole, the pieces left of it (maybe none), and when it's patched up.</summary>
     private readonly List<(Platform Original, List<Platform> Pieces, float RepairAt)> _holes = new();
 
     // ------------------------------------------------------------------ holes
@@ -43,8 +44,15 @@ public sealed partial class Game
             if (p.Right - (at.X + r) >= 40) pieces.Add(p with { Left = at.X + r, Label = "cutL" });
             _generated.RemoveAt(i);
             _generated.InsertRange(i, pieces);
-            var orig = _holes.FirstOrDefault(h => h.Pieces.Contains(p)).Original ?? p;
-            _holes.RemoveAll(h => h.Pieces.Contains(p));
+            // a second hole in the same ledge: keep track of the pieces that weren't hit this time too
+            int hole = _holes.FindIndex(h => h.Pieces.Contains(p));
+            var orig = p;
+            if (hole >= 0)
+            {
+                orig = _holes[hole].Original;
+                pieces.AddRange(_holes[hole].Pieces.Where(o => o != p));
+                _holes.RemoveAt(hole);
+            }
             _holes.Add((orig, pieces, Time + 45));
             for (int k = 0; k < 14; k++)
                 Particles.Add(new Particle
@@ -63,11 +71,8 @@ public sealed partial class Game
         {
             var (orig, pieces, at) = _holes[i];
             if (Time < at) continue;
-            // Only patch it when nobody is standing in the gap's air (they'd pop up).
-            int idx = _generated.FindIndex(pieces.Contains);
-            if (idx < 0) { _holes.RemoveAt(i); continue; }
             _generated.RemoveAll(pieces.Contains);
-            _generated.Insert(Math.Min(idx, _generated.Count), orig);
+            _generated.Add(orig);
             _holes.RemoveAt(i);
             RebuildPlatforms();
         }

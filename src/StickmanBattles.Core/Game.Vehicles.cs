@@ -76,7 +76,7 @@ public sealed partial class Game
             {
                 Announce($"{f.Shown} rumbles off to another battle.", f.Color);
                 Fighters.Remove(f);
-                Boss = null;
+                if (Boss == f) Boss = null;
             }
             return;
         }

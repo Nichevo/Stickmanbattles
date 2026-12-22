@@ -54,6 +54,7 @@ public sealed partial class Game
             Fighters.Remove(Boss);
             Boss = null;
         }
+        ReturnDeadBet(dt);
         UpdateTyping(dt);
         UpdateAnimals(dt);
     }
@@ -132,13 +133,16 @@ public sealed partial class Game
     public bool StartTournament()
     {
         if (Tournament != null || Saucer != null) return false;
-        if (Boss != null) { Fighters.Remove(Boss); Boss = null; }
+        Boss = null; _bossWarOther = null;
         var t = new Tournament();
         foreach (var i in Enumerable.Range(0, Roster.Length).OrderBy(_ => _rng.Next()).Take(8)) t.Seeds.Add(Roster[i].Name);
         for (int r = 0; r < t.RoundCount; r++) t.Results.Add(new string?[t.MatchesIn(r)]);
         Tournament = t;
-        _stash = Fighters.ToList();
+        // only the regulars come back afterwards: bosses, their crews, kraken arms and visiting heroes don't wait around
+        _stash = Fighters.Where(f => !f.IsBoss && f.Legend == null).ToList();
         foreach (var f in _stash) { f.FlushDecisions(Learning); RemovePet(f); }
+        Animals.RemoveAll(a => a.Owner != null);   // their skeletons and drones too
+        _startRaidUntil = 0;
         Fighters.Clear();
         Projectiles.Clear();
         Strikes.Clear();
@@ -283,10 +287,25 @@ public sealed partial class Game
         return $"{amount} points on {choice.Name} at {choice.Odds:0.0} to 1.";
     }
 
+    private float _betCheck;
+
+    /// <summary>If whoever you backed is gone (the mode changed, a tournament began, the boss left), you get your points back.</summary>
+    private void ReturnDeadBet(float dt)
+    {
+        _betCheck -= dt;
+        if (_betCheck > 0) return;
+        _betCheck = 1;
+        if (OpenBet is not { } bet || BetChoices().Any(c => c.Id == bet.Pick)) return;
+        Save.Bets.Remove(bet);
+        Save.Points += bet.Amount;
+        AddText($"{bet.PickName} left the fight: your {bet.Amount} points are back", new Vec2(Width / 2, Ground - 128), 10, new Rgba(100, 100, 100), life: 2.5f);
+    }
+
     private void SettleBets(Fighter? winner, Fighter loser)
     {
         var bet = OpenBet;
         if (bet == null || winner == null) return; // no clear winner: the bet rides to the next knockout
+        if (winner.Legend != null && !winner.IsBoss && bet.Pick != winner.Name) return; // a visiting hero got there first: it rides on
         string id = winner.IsBoss ? "boss" : Mode == GameMode.Teams && Tournament == null ? $"team{winner.Team}" : winner.Name;
         bet.Settled = true;
         if (id == bet.Pick)

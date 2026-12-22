@@ -15,6 +15,7 @@ public sealed partial class Game
         _generated = Settings.Terrain is TerrainMode.Generated or TerrainMode.Both
             ? Navigator.Generate(_rng, Width, Height)
             : new List<Platform>();
+        _holes.Clear();
         RebuildPlatforms();
     }
 
@@ -25,7 +26,7 @@ public sealed partial class Game
     public void SetWindowPlatforms(IEnumerable<Platform> windows)
     {
         var list = windows.Where(p => p.Height > 40 && p.Height < Height - 100 && p.Width >= 40).ToList();
-        if (list.Count == _windows.Count && list.Zip(_windows).All(z => z.First == z.Second)) return;
+        if (list.Count == _windows.Count && list.Zip(_windows).All(z => z.First == z.Second)) { _windowsAt = Time; return; }
         CarryOnWindows(_windows, list);
         _windows = list;
         RebuildPlatforms();

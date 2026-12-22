@@ -110,9 +110,12 @@ public sealed partial class Game
                 Slam(f, 130, 8);
                 again = 6.5f;
                 break;
-            case "swift" when dist < f.Reach + 10 && level:
-                StartAttack(f, AttackKind.Quick, 0.4f);
-                f.Combo = 1;
+            case "swift" when dist < 60 && level:
+                // two stabs with the javelin in his hand, one in each step
+                f.Facing = t.X >= f.X ? 1 : -1;
+                for (int i = 0; i < 2 && t.Alive; i++) Resolve(f, t, new AttackSpec(0, 0, 0, 8, 90, 0, 0, false, true, 0), isProjectile: false, f.Facing);
+                AddText("one-two!", Chest(f) + new Vec2(0, -60), 10, f.Color);
+                f.SetState(FState.Recover, 0.25f);
                 again = 4;
                 break;
             case "samurai" when dist > 70 && dist < 240 && level && !t.Airborne:

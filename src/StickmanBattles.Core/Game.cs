@@ -26,7 +26,12 @@ public sealed partial class Game
     public float Width { get; private set; }
     public float Height { get; private set; }
     public float Ground => Height - 6;
-    public float Time { get; private set; }
+    /// <summary>
+    /// Seconds played. Added up as a double: the overlay can run for days, and a float that size loses whole frames
+    /// (after about six days a 60th of a second no longer registers at all, and every timer stops).
+    /// </summary>
+    public float Time => (float)_elapsed;
+    private double _elapsed;
     public bool Learning { get; set; } = true;
     public SaveData Save { get; }
     public Settings Settings { get; private set; }
@@ -196,7 +201,7 @@ public sealed partial class Game
             TimeScale = _slowMoLeft > 0 ? 0.3f : 1f;
         }
         float dt = realDt * TimeScale;
-        Time += dt;
+        _elapsed += dt;
 
         foreach (var f in Fighters.ToArray())
             if (f.IsBoss && f.BossKind == BossKind.Dragon) UpdateDragon(f, dt);

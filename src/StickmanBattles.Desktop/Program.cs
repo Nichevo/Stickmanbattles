@@ -39,6 +39,7 @@ internal static class Program
     private static float _dpiScale = 1f, _uiScale = 1f;
     private static IntPtr _trayIcon;
     private static int _renames;
+    private static uint _taskbarCreated;   // sent to every window when Explorer (re)starts
 
     // Work posted from the settings window, run on the game thread.
     private static readonly ConcurrentQueue<Action> _commands = new();
@@ -109,6 +110,7 @@ internal static class Program
         RegisterHotKey(_overlay.Handle, HotkeyLeaderboard, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'L');
         RegisterHotKey(_overlay.Handle, HotkeyPanel, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'S');
         RegisterHotKey(_overlay.Handle, HotkeyHand, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G');
+        _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
         AddTrayIcon();
         _snapshot = Snapshots.Build(_game, _settings, _save, _paused, !_settings.SoundOn, _renames);
         if (_firstRun) OpenPanel();
@@ -159,7 +161,7 @@ internal static class Program
                     Render();
                 }
 
-                if (now - lastTopmost > 2) { _overlay.KeepOnTop(); lastTopmost = now; }
+                if (now - lastTopmost > 2) { _overlay.KeepOnTop(); FollowWorkArea(); lastTopmost = now; }
                 if (now - lastTerrain > 0.5) { UpdateWindowTerrain(); lastTerrain = now; }
                 if (now - lastSnapshot > 0.5)
                 {
@@ -262,6 +264,14 @@ internal static class Program
             _ => Math.Min((int)(Math.Clamp(_settings.StripHeight, 120, 1000) * _uiScale), (int)(workH * 0.8)),
         };
         return (wa.Left, wa.Bottom - h, wa.Right - wa.Left, h);
+    }
+
+    /// <summary>The taskbar was moved, resized or set to hide itself: that changes the work area without a display change.</summary>
+    private static void FollowWorkArea()
+    {
+        var (x, y, w, h) = ArenaRect();
+        if (w < 100 || h < 60) return;   // mid-change, or no screen right now
+        if (x != _overlay.X || y != _overlay.Y || w != _overlay.Width || h != _overlay.Height) { try { ApplyLayout(); } catch { } }
     }
 
     private static void ApplyLayout()
@@ -388,11 +398,7 @@ internal static class Program
 
     private static void ResetAll()
     {
-        _save.Fighters.Clear();
-        _save.Reigns.Clear();
-        _save.Bets.Clear();
-        _save.Rounds = _save.TournamentsHeld = _save.BossesSlain = 0;
-        _save.Points = _save.BestPoints = 100;
+        _save.ForgetEverything();
         TrySave();
         NewGame();
         _renames++;
@@ -425,7 +431,7 @@ internal static class Program
                 var f = _game.FighterAt(p);
                 if (f != null)
                 {
-                    _game.Grab(f);
+                    if (!_game.Grab(f)) break;   // too big, or not really there
                     _held = f;
                     _dragTrail.Clear();
                     _dragTrail.Enqueue((now, p));
@@ -465,6 +471,13 @@ internal static class Program
 
     private static IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (msg == _taskbarCreated && msg != 0)
+        {
+            // Explorer restarted and took every tray icon with it: put ours back.
+            RemoveTrayIcon();
+            AddTrayIcon();
+            return IntPtr.Zero;
+        }
         switch (msg)
         {
             case WM_HOTKEY:
