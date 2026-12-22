@@ -19,6 +19,23 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.1.2
+
+A bug-fix release after a full review. The most noticeable fixes:
+
+* **Long sessions:** the game clock no longer drifts or stops after a day or two of running, and the save file levels off instead of
+  growing for ever (which caused a hitch after knockouts).
+* **Bosses:** the survivor of a boss war can be beaten or leaves like any other boss; giants and dragons in a boss war no longer hurt
+  the side they're fighting for; the kraken counts as one boss, not three.
+* **Kingdoms:** tournaments and team-size changes no longer lose fort progress; raids wait for bosses, invasions and truces to finish;
+  aliens go home if forts are switched off while they hold one.
+* **Fair play:** bets that can no longer win are refunded, a visiting legend can't take the crown, every daily challenge is possible
+  with your settings, and "Fists" are no longer dropped as a weapon.
+* **Fighters:** picking up a one-handed weapon keeps your shield, blasted ledges grow back, and climbers fall if their window goes.
+* **Settings and tray:** the settings window follows changes made from the tray and hotkeys and no longer wipes a name while you type
+  it. The tray icon comes back if Explorer restarts, the arena follows the taskbar when you move or resize it, sound recovers after a
+  headset is unplugged, and "Forget everything" now really does. A damaged settings file is kept as `.broken`.
+
 ## New in v6.1.1
 
 ![Aliens seize the blue castle, ray-gun a shrine and beam buildings up, until the team wins it back](docs/v611-takeover.gif)
