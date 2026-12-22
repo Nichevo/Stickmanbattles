@@ -10,7 +10,7 @@ public sealed partial class Game
     {
         if (Tournament != null || Pickups.Count(p => p.Chest) >= 2) return false;
         if (float.IsNaN(x)) x = _rng.Range(Width * 0.15f, Width * 0.85f);
-        Pickups.Add(new Pickup { Pos = new Vec2(x, -20), Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras), Chest = true, Life = 45 });
+        Pickups.Add(new Pickup { Pos = new Vec2(x, -20), Loadout = RandomLoadout(), Chest = true, Life = 45 });
         Announce("A treasure chest is floating down!", new Rgba(200, 150, 20));
         return true;
     }
@@ -42,7 +42,7 @@ public sealed partial class Game
         var locked = GearCatalog.All.Where(g => !f.Record.Owned.Contains(g.Id)).ToList();
         if (roll < 0.35)
         {
-            var w = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras).Weapon;
+            var w = RandomLoadout().Weapon;
             f.Loadout = new Loadout(Golden(w), w.TwoHanded ? null : f.Shield);
             f.Loaded = true;
             prize = f.Weapon.Name.ToLowerInvariant();

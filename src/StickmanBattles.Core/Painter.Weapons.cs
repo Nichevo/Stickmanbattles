@@ -189,6 +189,7 @@ public static partial class Painter
                 c.Line(hand + wd * 10 - down * 3, hand + wd * 10 - down * 3.8f, S(Gunmetal), 0.8f * k);
                 break;
             }
+            default: DrawWeaponAges(c, f, hand, wd, edge, alpha, k, time); break;
         }
         // Frozen solid: an icy sheen over the weapon hand.
         if (f.FrozenUntil > 0 && f.State == FState.Stunned) c.FillCircle(hand, 4 * k, new Rgba(190, 230, 255, (byte)(120 * alpha)));
@@ -208,6 +209,18 @@ public static partial class Painter
         var d = p.Vel.Normalized;
         switch (p.Kind)
         {
+            case WeaponShape.Musket or WeaponShape.Blunderbuss or WeaponShape.Flintlock:
+            {
+                // a lead ball with a short smoky trail
+                float r = p.Kind == WeaponShape.Blunderbuss ? 1.5f : 2.2f;
+                c.Line(p.Pos - d * 22, p.Pos, new Rgba(225, 222, 214, 110), 2.4f);
+                c.FillCircle(p.Pos, r + 0.8f, Halo); c.FillCircle(p.Pos, r, new Rgba(70, 72, 80));
+                return true;
+            }
+            case WeaponShape.RivetGun:
+                c.Line(p.Pos - d * 14, p.Pos, new Rgba(255, 170, 80, 150), 1.8f);
+                c.Line(p.Pos - d * 4, p.Pos, Brass, 2.2f); c.FillCircle(p.Pos, 1.7f, new Rgba(255, 220, 150));
+                return true;
             case WeaponShape.BoltRifle or WeaponShape.DrumSmg or WeaponShape.ModernRifle or WeaponShape.ServicePistol:
             {
                 float len = p.Kind == WeaponShape.BoltRifle ? 34 : p.Kind == WeaponShape.ServicePistol ? 16 : 24;

@@ -30,6 +30,7 @@ switch (mode)
     case "soak": Soak(args.Length > 1 ? int.Parse(args[1]) : 30, args.Length > 2 ? args[2] : "Duel"); break;
     case "matrix": Matrix(args.Length > 1 ? int.Parse(args[1]) : 30); break;
     case "kingdoms": Kingdoms(args.Length > 1 ? int.Parse(args[1]) : 4, args.Length > 2 ? float.Parse(args[2], CultureInfo.InvariantCulture) : 8); break;
+    case "ages": Ages(args.Length > 1 ? int.Parse(args[1]) : 4, args.Length > 2 ? float.Parse(args[2], CultureInfo.InvariantCulture) : 10); break;
     case "classes": Classes(args.Length > 1 ? int.Parse(args[1]) : 20); break;
     case "frames":
     {
@@ -181,7 +182,7 @@ static void Svg(string path, float seconds, int seed)
 /// <summary>How often each weapon class beats each other class in 1 v 1 (every melee weapon pair, no shields).</summary>
 static void Classes(int duels)
 {
-    var melee = Armory.Weapons.Where(w => !w.Ranged && !w.Magic && !w.SciFi && !w.Enchanted && !w.Era && w.Shape != WeaponShape.Fists && Game.ClassOf(w) is WeaponClass.Heavy or WeaponClass.Reach or WeaponClass.Blade).ToList();
+    var melee = Armory.Weapons.Where(w => !w.Ranged && !w.Magic && !w.SciFi && !w.Enchanted && !w.Era && !w.Powder && w.Shape is not (WeaponShape.Fists or WeaponShape.Club) && Game.ClassOf(w) is WeaponClass.Heavy or WeaponClass.Reach or WeaponClass.Blade).ToList();
     var classes = new[] { WeaponClass.Heavy, WeaponClass.Reach, WeaponClass.Blade };
     foreach (var a in classes)
         foreach (var b in classes)
@@ -259,6 +260,7 @@ static void Kingdoms(int games, float minutes)
                     KingdomsCarryOver = true, SlowMotion = false, LootChests = false, TaskbarEvents = false, Legends = false, Aliens = false, Dynasties = false,
                     RedKingdom = (KingdomChoice)(red + 1), BlueKingdom = (KingdomChoice)(blue + 1),
                 };
+                if (Environment.GetEnvironmentVariable("AGE") is { } ag) { settings.FirstAge = settings.LastAge = Enum.Parse<Age>(ag); }
                 var save = new SaveData();
                 var g = new Game(1600, 500, settings, save, 100 + k / 2);
                 for (int i = 0; i < minutes * 60 / Dt; i++)
@@ -270,6 +272,46 @@ static void Kingdoms(int games, float minutes)
             }
             Console.WriteLine($"{Game.CultureNames[a],-9} v {Game.CultureNames[b],-9} {100 * kos[a, b] / Math.Max(1, kos[a, b] + kos[b, a]),4:F0}%  of {kos[a, b] + kos[b, a]}");
         }
+}
+
+// Ages: how long each age lasts in a normal session, and what a side one age (or more) ahead wins. ages <games> <minutes>
+static void Ages(int games, float minutes)
+{
+    int part = int.Parse(Environment.GetEnvironmentVariable("PART") ?? "0"), parts = int.Parse(Environment.GetEnvironmentVariable("PARTS") ?? "1");
+    Settings Plain() => new()
+    {
+        Mode = GameMode.Teams, TeamSize = 3, Terrain = TerrainMode.None, Bosses = EventRate.Off, Tournaments = EventRate.Off, WorldEvents = EventRate.Off, KingdomsCarryOver = true,
+        SlowMotion = false, LootChests = false, TaskbarEvents = false, Legends = false, Aliens = false, Dynasties = false,
+    };
+    int n = 0;
+    for (int a = 0; a < Game.AgeCount; a++)
+        for (int b = a; b < Game.AgeCount; b++)
+        {
+            if (n++ % parts != part) continue;
+            double won = 0, all = 0;
+            for (int k = 0; k < games * 2; k++)
+            {
+                int ahead = k % 2;
+                var save = new SaveData { FortLevels = new[] { 4, 4 }, VillageHouses = new[] { 6, 6 }, Landmarks = new[] { 2, 2 } };
+                var g = new Game(1600, 500, Plain(), save, 300 + k / 2);
+                for (int i = 0; i < minutes * 60 / Dt; i++)
+                {
+                    if (i % 60 == 0) { save.Ages = ahead == 0 ? new[] { b, a } : new[] { a, b }; save.Research = new float[2]; for (int t = 0; t < 2; t++) for (int q = 0; q < save.Ages[t]; q++) if (save.AgePicks[t * 5 + q] == 0) save.AgePicks[t * 5 + q] = 1 + (k + q) % 2; }
+                    if (i % 600 == 0) { save.Landmarks = new[] { 2, 2 }; save.VillageHouses = new[] { 6, 6 }; foreach (var f in g.Forts) f.Level = 4; }
+                    g.Update(Dt);
+                }
+                won += g.TeamKOs[ahead]; all += g.TeamKOs[0] + g.TeamKOs[1];
+            }
+            Console.WriteLine($"{(Age)b,-9} v {(Age)a,-9} {100 * won / Math.Max(1, all),4:F0}%  of {all}");
+        }
+    for (int seed = part; seed < games; seed += parts)
+    {
+        var s = Plain(); s.KingdomsCarryOver = false; s.Bosses = s.Tournaments = s.WorldEvents = EventRate.Normal; s.Aliens = true;
+        var g = new Game(1600, 500, s, new SaveData(), 900 + seed);
+        var at = new List<string>(); int seen = 0;
+        for (int i = 0; i < 120 * 60 / Dt; i++) { g.Update(Dt); if (g.AgesReached > seen) { seen = g.AgesReached; at.Add($"{g.Time / 60:F0}m {g.AgeOf(0)}/{g.AgeOf(1)}"); } }
+        Console.WriteLine($"session {seed}: {string.Join(", ", at)}  KOs {g.TeamKOs[0]}/{g.TeamKOs[1]}");
+    }
 }
 
 static void Soak(int minutes, string modeName)
@@ -351,7 +393,7 @@ static void Soak(int minutes, string modeName)
     Console.WriteLine($"counters {g.Counters}, shields broken {g.ShieldsBroken}, weapons broken {g.WeaponsBroken}, finishing blows {g.Finishers}, landmarks {string.Join("/", save.Landmarks)}");
     Console.WriteLine($"clashes {g.Clashes}, knockdowns {g.Knockdowns}, disarms {g.Disarms}");
     Console.WriteLine($"v6: comebacks {g.Comebacks}, second winds {g.SecondWinds}, winded {g.Winded}, injuries {g.Injuries} (legs {g.LegInjuries}, shields dropped {g.ShieldsDropped})");
-    Console.WriteLine($"kingdoms {string.Join("/", save.Cultures)}, forts {string.Join("/", save.FortLevels)}, houses {string.Join("/", save.VillageHouses)}, landmarks {string.Join("/", save.Landmarks)}, fires {g.FiresStarted} (put out {g.FiresPutOut}, burned down {g.BuildingsBurned}), boars {g.BoarsSent}, monks {g.MonksSent}, ships {g.ShipsSent}, longships {g.LongshipsSent}, rune shields {g.RuneShields}, potions {g.PotionsDrunk}, gilded {g.PrizeWeapons}, fire bombs {g.FireBombs}, horns {g.HornsBlown}, bells {g.BellsRung}, monster wrecks {g.MonsterWrecks}");
+    Console.WriteLine($"kingdoms {string.Join("/", save.Cultures)}, forts {string.Join("/", save.FortLevels)}, houses {string.Join("/", save.VillageHouses)}, landmarks {string.Join("/", save.Landmarks)}, fires {g.FiresStarted} (put out {g.FiresPutOut}, burned down {g.BuildingsBurned}), boars {g.BoarsSent}, monks {g.MonksSent}, ships {g.ShipsSent}, longships {g.LongshipsSent}, rune shields {g.RuneShields}, potions {g.PotionsDrunk}, gilded {g.PrizeWeapons}, fire bombs {g.FireBombs}, ages {g.AgeOf(0)}/{g.AgeOf(1)} reached {g.AgesReached}, upgrades {g.UpgradesPicked}, cannon shots {g.CannonShots}, tanks {g.TanksSent}, horns {g.HornsBlown}, bells {g.BellsRung}, monster wrecks {g.MonsterWrecks}");
     Console.WriteLine($"climbs {g.Climbs}, perches {g.Perches}, dodges: backstep {g.DodgeCount[0]} duck {g.DodgeCount[1]} roll {g.DodgeCount[2]} vault {g.DodgeCount[3]}");
     Console.WriteLine($"rounds {save.Rounds}, tournaments held {save.TournamentsHeld}, bosses seen {bosses}, slain {save.BossesSlain}, reigns {save.Reigns.Count}, bets {save.Bets.Count}");
     Console.WriteLine($"max animals {maxAnimals} (dogs {dogs}, critters {crit}), max fighters {maxFighters}, airborne fighter-frames {airborne}");

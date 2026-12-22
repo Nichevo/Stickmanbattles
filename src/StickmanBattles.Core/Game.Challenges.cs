@@ -52,7 +52,9 @@ public sealed partial class Game
             ("parry", "", 12), ("streak", "", 4), ("ranged", "", 5), ("underdog", "", 2),
         };
         if (Platforms.Count > 1) options.Add(("plunge", "", 3));   // needs something to jump off
-        var melee = Armory.Weapons.Where(w => !w.Ranged && (Settings.SciFi || !w.SciFi) && (Settings.Enchanted || !w.Enchanted) && (Settings.Eras || !w.Era)).ToList();
+        var melee = Armory.Weapons.Where(w => !w.Ranged && SetAllowed(w)).ToList();
+        // with ages on, only a weapon that's around for most of them, so it can turn up today
+        if (AgesOn) melee = melee.Where(w => { var (from, to) = AgesOf(w); return Math.Min((int)to, LastAge) - Math.Max((int)from, FirstAge) >= Math.Min(3, LastAge - FirstAge); }).ToList();
         options.Add(("weapon", melee[rng.Next(melee.Count)].Name, 3));
         options.Add(("weapon", melee[rng.Next(melee.Count)].Name, 3));
         if (Settings.Bosses != EventRate.Off || Settings.WorldEvents != EventRate.Off) options.Add(("boss", "", 1));

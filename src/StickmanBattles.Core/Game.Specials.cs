@@ -154,6 +154,7 @@ public sealed partial class Game
     /// <summary>Gun flash, a puff of smoke and a brass casing spinning out.</summary>
     private void MuzzleFlash(Fighter f, Vec2 at, WeaponDef w)
     {
+        if (w.BlackPowder) { PowderSmoke(at + new Vec2(f.Facing * (w.Shape == WeaponShape.Musket ? 28 : w.Shape == WeaponShape.Blunderbuss ? 14 : 8), -3), f.Facing, w.Shape == WeaponShape.Blunderbuss ? 3 : 7); return; }
         bool big = w.Shape is WeaponShape.Bazooka or WeaponShape.BoltRifle;
         for (int i = 0; i < (big ? 6 : 3); i++)
         {

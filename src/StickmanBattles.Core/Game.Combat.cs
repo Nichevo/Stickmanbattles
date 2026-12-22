@@ -122,7 +122,7 @@ public sealed partial class Game
             Damage = dmg, Knockback = w.Knockback * (power ? 1.5f : 1f), Kind = w.Shape, Special = w.Special,
             Life = w.Life, Bullet = w.Gun,
         });
-        f.KX -= f.Facing * (w.Gun ? (w.Shape == WeaponShape.BoltRifle ? 60 : 18) : w.Shape == WeaponShape.Flamethrower ? 6 : power ? 70 : 40); // recoil
+        f.KX -= f.Facing * (w.Gun ? (w.Shape is WeaponShape.BoltRifle or WeaponShape.Musket ? 60 : 18) : w.Shape == WeaponShape.Flamethrower ? 6 : power ? 70 : 40); // recoil
         if (w.Gun || w.Shape == WeaponShape.Bazooka) MuzzleFlash(f, origin, w);
         var sound = w.Thrown ? SoundKind.Throw : w.Shape == WeaponShape.Flamethrower ? SoundKind.Fire
             : w.Gun || w.Shape == WeaponShape.Bazooka ? SoundKind.Shoot : w.Magic || w.Laser ? SoundKind.Fire : SoundKind.Shoot;
@@ -446,7 +446,7 @@ public sealed partial class Game
         }
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
-        dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def);
+        dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def) * AgeMul(att, def);
         if (att.IsBoss && !def.IsBoss) dmg *= 1.15f; // v6.1.1: bosses and invaders hit a bit harder
         if (finishing)
         {
@@ -661,7 +661,7 @@ public sealed partial class Game
     private void Respawn(Fighter f)
     {
         bool foesShoot = Fighters.Any(o => o != f && o.Alive && !o.IsBoss && Enemies(f, o) && o.Weapon.Ranged);
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras, foesShoot ? 0.1f : Armory.RangedWeight);
+        f.Loadout = RandomLoadout(f.Loadout, f.Team, foesShoot ? 0.1f : Armory.RangedWeight);
         MaybeCultureLoadout(f);
         MaybePrizeWeapon(f);
         f.Hp = f.MaxHp;

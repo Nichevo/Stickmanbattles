@@ -1,7 +1,7 @@
 namespace StickmanBattles.Core;
 
-/// <summary>Who a kingdom sends out to help: a war boar, a healer monk, a catapult ship or a raiders' longship.</summary>
-public enum HelperKind { Boar, Monk, Ship, Longship }
+/// <summary>Who a kingdom sends out to help: a war boar, a healer monk, a catapult ship, a raiders' longship or a steam tank.</summary>
+public enum HelperKind { Boar, Monk, Ship, Longship, Tank }
 
 /// <summary>Something a special building sends into the fight. It can't be fought, and it goes home by itself.</summary>
 public sealed class Helper
@@ -20,6 +20,7 @@ public sealed class Helper
     public Fighter? Patient;
     public readonly HashSet<Fighter> Met = new();
     public bool Healing;
+    public float Kick;              // 1 just after the tank fires
 }
 
 /// <summary>
@@ -156,14 +157,16 @@ public sealed partial class Game
     {
         if (!Settings.CultureWeapons || Forts.Length != 2 || f.Team is not (0 or 1) || f.IsBoss || f.Legend != null || _rng.NextDouble() > 0.5) return;
         int culture = CultureOf(f.Team);
-        var names = CultureWeapons[culture];
-        var w = Armory.Weapons.FirstOrDefault(x => x.Name == names[_rng.Next(names.Length)]);
-        if (w == null || (w.Ranged && _rng.NextDouble() > 0.5)) return;
+        var arms = CultureArms(culture, f.Team);
+        if (arms.Count == 0) return;
+        var w = arms[_rng.Next(arms.Count)];
+        if (w.Ranged && _rng.NextDouble() > 0.5) return;
         ShieldDef? s = null;
         if (!w.TwoHanded && _rng.NextDouble() < CultureShieldChance[culture])
         {
             var own = CultureShields[culture];
-            var from = Armory.Shields.Where(x => own != null ? own.Contains(x.Name) : x.Shape != ShieldShape.Riot).ToList();
+            var from = Armory.Shields.Where(x => (own != null ? own.Contains(x.Name) : x.Shape != ShieldShape.Riot) && (!AgesOn || InAge(x, AgeOf(f.Team)))).ToList();
+            if (from.Count == 0) from.Add(Armory.Shields[0]);
             s = from[_rng.Next(from.Count)];
         }
         f.Loadout = new Loadout(w, s);
@@ -393,6 +396,10 @@ public sealed partial class Game
                 Emit(SoundKind.Throw, 0.5f, h.X);
                 break;
             }
+            case HelperKind.Tank:
+                h.Kick = Math.Max(0, h.Kick - dt * 1.8f);
+                UpdateSteamTank(h, dt);
+                break;
             default:   // the longship rows with the raiders until they're over the far side
                 h.X += h.Dir * 125 * dt; h.Phase += 125 * dt;
                 if (RaidTeam != h.Team || (h.Dir > 0 ? h.X > Width * 0.66f : h.X < Width * 0.34f)) h.Fade -= dt * 0.8f;

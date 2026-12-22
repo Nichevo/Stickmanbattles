@@ -120,7 +120,7 @@ public sealed partial class Game
             int i = landmark ? lm - 1 : houses - 1;
             if (i < 0) continue;
             if (Math.Abs(at.X - BuildingX(team, landmark, i)) > (landmark ? 22 : 15)) continue;
-            if (_rng.NextDouble() < chance * (Settings.Fire == FireMode.Harsh ? 1.7f : 1f)) IgniteNewest(team, raid: false);
+            if (_rng.NextDouble() < chance * AgeFireRisk(team) * (Settings.Fire == FireMode.Harsh ? 1.7f : 1f)) IgniteNewest(team, raid: false);
         }
     }
 

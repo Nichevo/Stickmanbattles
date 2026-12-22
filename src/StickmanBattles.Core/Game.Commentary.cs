@@ -40,7 +40,7 @@ public sealed partial class Game
         {
             WeaponShape.Bow or WeaponShape.Crossbow => Pick($"{winner.Shown} picks off {loser.Shown} from range!", $"Bullseye! {loser.Shown} is down."),
             WeaponShape.Bomb => Pick($"KABOOM! {loser.Shown} goes up with the bomb.", $"{winner.Shown} blows {loser.Shown} away!"),
-            WeaponShape.Warhammer or WeaponShape.Mace => Pick($"{winner.Shown} flattens {loser.Shown}!", $"Bonk! {loser.Shown} won't remember that one."),
+            WeaponShape.Warhammer or WeaponShape.Mace or WeaponShape.Club or WeaponShape.SteamHammer => Pick($"{winner.Shown} flattens {loser.Shown}!", $"Bonk! {loser.Shown} won't remember that one."),
             WeaponShape.Spear or WeaponShape.Trident or WeaponShape.Halberd or WeaponShape.Glaive => Pick($"{winner.Shown} keeps {loser.Shown} at arm's length... and wins!", $"Reach wins it for {winner.Shown}."),
             WeaponShape.Katana or WeaponShape.Rapier or WeaponShape.Scimitar => Pick($"A clean cut from {winner.Shown}!", $"{winner.Shown}'s {w} is too quick for {loser.Shown}."),
             WeaponShape.FireStaff => Pick($"{loser.Shown} is toast!", $"{winner.Shown} turns up the heat."),

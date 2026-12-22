@@ -99,7 +99,7 @@ public sealed partial class Game
     /// <summary>Drops a crate with a random weapon (and maybe shield) from the top of the arena.</summary>
     public void DropWeapon(float x)
     {
-        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras) });
+        Pickups.Add(new Pickup { Pos = new Vec2(Math.Clamp(x, 20, Width - 20), 0), Loadout = RandomLoadout() });
     }
 
     private void UpdatePickups(float dt)

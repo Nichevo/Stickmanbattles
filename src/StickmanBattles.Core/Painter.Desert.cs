@@ -238,6 +238,7 @@ public static partial class Painter
         var col = h.Team is 0 or 1 ? Game.TeamColors[h.Team] : g.CurrentReign is { } r ? ColorOf(r.King) : RoofGold;
         switch (h.Kind)
         {
+            case HelperKind.Tank: DrawSteamTank(g, c, h, col, a); break;
             case HelperKind.Boar: DrawBoar(c, V(h.X, gy), h.Dir, h.Phase * 0.11f, 1.15f, a, col, true); break;
             case HelperKind.Monk:
             {

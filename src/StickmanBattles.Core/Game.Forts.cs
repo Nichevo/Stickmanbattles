@@ -49,6 +49,7 @@ public sealed partial class Game
                 Save.FortLevels = new[] { 1, 1 };
                 Save.VillageHouses = new[] { 0, 0 };
                 Save.Landmarks = new[] { 0, 0 };
+                ResetAges();
                 _fires.Clear(); _ruins.Clear(); _rising.Clear();
             }
             Save.KingdomsStarted = true;
@@ -61,6 +62,7 @@ public sealed partial class Game
                 Forts[i].Hp = Forts[i].MaxHp;
                 _fortKOs[i] = TeamKOs[i];
             }
+            if (AgesOn) { MendAges(); MatchWeaponsToAge(); }
         }
         if (KingdomKey() != _kingdomKey) AssignCultures();
         foreach (var fort in Forts)
@@ -214,7 +216,7 @@ public sealed partial class Game
     private void DamageFort(Fort fort, float dmg, Fighter by, Vec2 at)
     {
         if (fort.Hp <= 0) return;
-        fort.Hp -= dmg;
+        fort.Hp -= dmg * AgeSiegeMul(1 - fort.Team, fort.Team);
         fort.Flash = 0.12f;
         Sparks(at, new Rgba(150, 120, 90), 5, 0.8f);
         Emit(SoundKind.Block, 0.25f, fort.X);

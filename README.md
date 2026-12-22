@@ -19,6 +19,26 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.4
+
+![The European side enters the Stone Age, then the Harbour side enters the Steam Age](docs/v64-ages.gif)
+
+* **Five ages:** in team battles each side works its way from **Wood** to **Stone**, **Iron**, **Gunpowder** and **Steam** on its own. Knockouts,
+  quiet spells and special buildings all teach it something, and the losing side learns too, more slowly. At the normal pace it takes
+  about 45 minutes to reach Steam. A fanfare and a banner mark each new age.
+* **The kingdom changes with it:** timber halls and huts become stone castles, then get iron-bound gates and braziers, bastions with
+  cannons, and at last chimneys, brass pipes, gas lamps and a tower clock that tells the real time. Buildings change over one by one, and each of the
+  six kingdoms keeps its own style.
+* **So do the weapons:** clubs, spears and bows first; longswords and maces in the Stone Age; crossbows and halberds in the Iron Age. New:
+  **club**, **musket**, **blunderbuss**, **flintlock pistols**, **steam hammer** and **rivet gun**. Magic turns up in every age.
+* **Wall cannons** fire on raiders and monsters from the Gunpowder Age, and a **steam tank** rolls out now and then in the Steam Age.
+* **Upgrades:** half way through each age a side picks one of two, such as sharper steel or heavier armour. Its leader decides (experienced ones
+  choose better), or you can set attack or defence for each side.
+* **Settings** (Game tab): how fast, which age to start in, which to stop at, each side's upgrades, and buttons to jump to the next age. Set the
+  pace to Off to play as before. A head start of one age is worth a little, not a walkover: the side ahead won between 47% and 57% of test games.
+
+![Every kingdom in every age, from Wood on the left to Steam on the right](docs/v64-ages.png)
+
 ## New in v6.3
 
 ![Highland fighters raid a Harbour town](docs/v63-kingdoms.gif)

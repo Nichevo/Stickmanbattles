@@ -271,7 +271,8 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Check("Horses: some fighters ride in, and lances joust", s => s.Mounts, (s, v) => s.Mounts = v));
         p.Controls.Add(Check("Dynasties: old fighters retire and their heirs (Rex II, Rex III...) inherit gear, grudges and know-how", s => s.Dynasties, (s, v) => s.Dynasties = v));
         p.Controls.Add(Check("Enchanted weapons: frost blades, vine whips, storm hammers, sun spears, shadow daggers, meteor staffs", s => s.Enchanted, (s, v) => s.Enchanted = v));
-        p.Controls.Add(Check("Weapons from other eras: muskets, revolvers, rifles, SMGs, flamethrowers, bazookas, plus tanks, biplanes and jeeps", s => s.Eras, (s, v) => s.Eras = v));
+        p.Controls.Add(Check("Weapons from other eras: trench clubs, rifles, SMGs, flamethrowers, bazookas, plus tanks, biplanes and jeeps", s => s.Eras, (s, v) => s.Eras = v));
+        p.Controls.Add(Check("Powder and steam weapons: muskets, blunderbusses, flintlock pistols, steam hammers and rivet guns", s => s.Powder, (s, v) => s.Powder = v));
         p.Controls.Add(Check("Legends: heroes, villains and beasts from history and myth, and superheroes and supervillains", s => s.Legends, (s, v) => s.Legends = v));
         p.Controls.Add(Check("Sci-fi set: plasma blades, laser guns, robot fighters, a robot boss and helper drones", s => s.SciFi, (s, v) => s.SciFi = v));
         p.Controls.Add(Check("Slow-motion knockouts", s => s.SlowMotion, (s, v) => s.SlowMotion = v));
@@ -315,6 +316,22 @@ internal sealed partial class ControlPanel : Form
         {
             ("Everyone dresses like their homeland", ClothesMode.Everyone), ("Only in team battles", ClothesMode.TeamBattles), ("Off", ClothesMode.Off),
         }, s => s.CultureClothes, (s, v) => s.CultureClothes = v));
+        p.Controls.Add(Heading("Ages (team battles)"));
+        p.Controls.Add(Choice("Pace", new[]
+        {
+            ("Off: any weapon, castles as before", AgePace.Off), ("Slow", AgePace.Slow), ("Normal", AgePace.Normal), ("Fast", AgePace.Fast),
+        }, s => s.TechAges, (s, v) => s.TechAges = v));
+        var ages = Enum.GetValues<Age>().Select(a => (Game.AgeNames[(int)a], a)).ToArray();
+        p.Controls.Add(Choice("Start in", ages, s => s.FirstAge, (s, v) => { s.FirstAge = v; if (s.LastAge < v) s.LastAge = v; }));
+        p.Controls.Add(Choice("Stop at", ages, s => s.LastAge, (s, v) => { s.LastAge = v; if (s.FirstAge > v) s.FirstAge = v; }));
+        var picks = new[] { ("Their leader decides", UpgradeChoice.Leader), ("Always attack", UpgradeChoice.Attack), ("Always defence", UpgradeChoice.Defence) };
+        p.Controls.Add(Choice("Red's upgrades", picks, s => s.RedUpgrades, (s, v) => s.RedUpgrades = v));
+        p.Controls.Add(Choice("Blue's upgrades", picks, s => s.BlueUpgrades, (s, v) => s.BlueUpgrades = v));
+        p.Controls.Add(Note("Each side learns from knockouts, quiet spells and special buildings, and moves from Wood to Stone, Iron, Gunpowder and Steam on its own. "
+            + "Weapons, castles and villages follow. Half way through each age a side picks one of two upgrades."));
+        p.Controls.Add(Row(
+            Btn("Red: next age", () => _host.Post(g => g.EnterNextAge(0))),
+            Btn("Blue: next age", () => _host.Post(g => g.EnterNextAge(1)))));
         p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(

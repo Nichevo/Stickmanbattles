@@ -131,6 +131,10 @@ public sealed class SaveData
     public int[] Landmarks { get; set; } = { 0, 0 };
     /// <summary>v6.1: each team's culture (see Game.CultureNames; -1 not picked yet).</summary>
     public int[] Cultures { get; set; } = { -1, -1 };
+    /// <summary>v6.4: each team's age (see Age), what it has learned towards the next one, and the upgrades it picked (five a side: 0 none, 1 attack, 2 defence).</summary>
+    public int[] Ages { get; set; } = { 0, 0 };
+    public float[] Research { get; set; } = { 0, 0 };
+    public int[] AgePicks { get; set; } = new int[10];
     /// <summary>Today's challenge (see Game.Challenges).</summary>
     public string ChallengeDay { get; set; } = "";
     public string ChallengeKind { get; set; } = "";
@@ -150,6 +154,7 @@ public sealed class SaveData
         Rounds = TournamentsHeld = BossesSlain = ChallengesCompleted = 0;
         Points = BestPoints = 100;
         FortLevels = new[] { 1, 1 }; VillageHouses = new[] { 0, 0 }; Landmarks = new[] { 0, 0 }; Cultures = new[] { -1, -1 };
+        Ages = new int[2]; Research = new float[2]; AgePicks = new int[10];
         KingdomsStarted = false;
     }
 
@@ -182,6 +187,10 @@ public sealed class SaveData
 }
 
 public enum ArenaSize { Strip, Half, FullScreen }
+/// <summary>How quickly kingdoms move through the ages.</summary>
+public enum AgePace { Off, Slow, Normal, Fast }
+/// <summary>Who picks a side's upgrades.</summary>
+public enum UpgradeChoice { Leader, Attack, Defence }
 public enum KingdomStyle { Random, OneOfEach, European, Japanese }
 /// <summary>v6.3: which kingdom one side gets.</summary>
 public enum KingdomChoice { Random, European, Japanese, Highland, Harbour, Northern, Desert }
@@ -306,6 +315,15 @@ public sealed class Settings
     public bool CultureWeapons { get; set; } = true;
     /// <summary>v6.1.1: off (the default) means kingdoms start from a bare fort each time the game starts.</summary>
     public bool KingdomsCarryOver { get; set; }
+    /// <summary>v6.4: kingdoms move through the ages from Wood to Steam, at this pace.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public AgePace TechAges { get; set; } = AgePace.Normal;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Age FirstAge { get; set; } = Age.Wood;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Age LastAge { get; set; } = Age.Steam;
+    /// <summary>v6.4: which upgrade each side goes for in every age.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public UpgradeChoice RedUpgrades { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter))] public UpgradeChoice BlueUpgrades { get; set; }
+    /// <summary>v6.4: muskets, blunderbusses, flintlocks, steam hammers and rivet guns.</summary>
+    public bool Powder { get; set; } = true;
     public int Fps { get; set; } = 60;
 
     // reactions

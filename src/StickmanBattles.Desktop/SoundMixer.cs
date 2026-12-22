@@ -193,6 +193,7 @@ internal sealed class SoundMixer : IDisposable
             SoundKind.Boss => Horn(0.9f),
             SoundKind.Bell => Ring(0.9f, new[] { 880f, 1320f, 2200f }, 1, 0.3f, 4, rng, 0),
             SoundKind.Pickup => Notes(new[] { 660f, 990f }, 0.07f, 0.3f),
+            SoundKind.Fanfare => Brass(new[] { (392f, 0.14f), (392f, 0.1f), (523f, 0.16f), (659f, 0.16f), (784f, 0.55f) }, 0.3f),
             SoundKind.LevelUp => Notes(new[] { 523f, 659f, 784f, 1046f }, 0.08f, 0.3f),
             _ => new float[1],
         };
@@ -332,6 +333,25 @@ internal sealed class SoundMixer : IDisposable
             foreach (var f in new[] { 110f, 165f, 220f })
                 s += MathF.Tanh(3 * MathF.Sin(2 * MathF.PI * f * t)) * 0.3f;
             b[i] = s * Math.Min(1, u * 8) * Math.Min(1, (1 - u) * 4) * 0.45f;
+        }
+        return b;
+    }
+
+    /// <summary>A short trumpet call: each note is a pitch and how long to hold it.</summary>
+    private static float[] Brass((float Freq, float Dur)[] notes, float amp)
+    {
+        var b = Buffer(notes.Sum(n => n.Dur) + 0.05f);
+        float start = 0;
+        foreach (var (freq, dur) in notes)
+        {
+            int from = (int)(start * Rate), to = Math.Min(b.Length, (int)((start + dur) * Rate));
+            for (int i = from; i < to; i++)
+            {
+                float t = (i - from) / (float)Rate, u = t / dur, s = 0;
+                for (int h = 1; h <= 5; h++) s += MathF.Sin(2 * MathF.PI * freq * h * t) / h;
+                b[i] = s * 0.5f * amp * Math.Min(1, t * 60) * Math.Min(1, (1 - u) * 5);
+            }
+            start += dur;
         }
         return b;
     }

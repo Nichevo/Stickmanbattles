@@ -101,7 +101,13 @@ public static partial class Painter
         // a turf bank with the log wall standing on it
         Logs(c, x0 + 1, x1 - 1, gy - bank + 2, wall - bank, seed);
         c.Line(V(x0 + 2, gy - bank - (wall - bank) * 0.55f), V(x1 - 2, gy - bank - (wall - bank) * 0.55f), TarDark, 1.8f);
-        Shape(c, new[] { V(x0 - 3, gy), V(x0 + 3, gy - bank), V(x1 - 3, gy - bank), V(x1 + 3, gy) }, Turf, TurfDark);
+        if (g.AgesOn && g.LookOf(fort.Team, 0) > Age.Wood)
+        {
+            // from the Stone Age the bank is faced with boulders
+            Shape(c, new[] { V(x0 - 3, gy), V(x0 + 2, gy - bank - 2), V(x1 - 2, gy - bank - 2), V(x1 + 3, gy) }, FieldLight, FieldDark);
+            Fieldstone(c, x0 - 2, x1 + 2, gy - bank - 2, gy, seed + 4, 4);
+        }
+        else Shape(c, new[] { V(x0 - 3, gy), V(x0 + 3, gy - bank), V(x1 - 3, gy - bank), V(x1 + 3, gy) }, Turf, TurfDark);
         for (float x = x0 + 2; x < x1 - 2; x += 5) c.Line(V(x, gy - bank + 1), V(x + 1, gy - bank - 1.6f), Turf.Lighter(0.2f), 0.7f);
         // the gate, with a pair of dragon heads crossed over it
         float gx = fort.X - o * (fort.Level == 2 ? 0 : w / 2 - 18);
