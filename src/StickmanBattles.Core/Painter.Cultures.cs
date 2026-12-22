@@ -516,5 +516,5 @@ public static partial class Painter
 
     /// <summary>How big a building is, for its scaffolding and fire.</summary>
     private static (float HalfW, float Top) BuildingSize(bool landmark, int culture, int i) =>
-        !landmark ? (11, 24) : (culture, i) switch { (1, 3) or (0, 2) => (14, 56), _ => (17, 40) };
+        !landmark ? (11, 24) : (culture, i) switch { (1, 3) or (0, 2) => (14, 56), (Game.Harbour, 0) => (12, 64), (Game.Harbour, 3) => (17, 54), (Game.Desert, 3) => (13, 50), _ => (17, 40) };
 }

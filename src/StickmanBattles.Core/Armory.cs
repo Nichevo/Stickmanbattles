@@ -7,6 +7,8 @@ public enum WeaponShape { Dagger, Sword, Longsword, Mace, Axe, Spear, Warhammer,
     FrostBlade, StormHammer, VineWhip, SunSpear, ShadowDaggers, MeteorStaff,
     // v5 eras pack
     BoltRifle, TrenchClub, StickGrenade, DrumSmg, Flamethrower, Bazooka, ModernRifle, Baton, ServicePistol,
+    // v6.4: the ages
+    Club, Musket, Blunderbuss, Flintlock, SteamHammer, RivetGun,
     // bare hands (after being disarmed; never handed out at random)
     Fists }
 
@@ -35,15 +37,19 @@ public sealed record WeaponDef(
     /// <summary>The v5 eras pack: WW1, WW2 and modern (can be switched off).</summary>
     public bool Era => Shape is WeaponShape.BoltRifle or WeaponShape.TrenchClub or WeaponShape.StickGrenade or WeaponShape.DrumSmg or WeaponShape.Flamethrower
         or WeaponShape.Bazooka or WeaponShape.ModernRifle or WeaponShape.Baton or WeaponShape.ServicePistol;
+    /// <summary>v6.4: the powder and steam weapons (can be switched off).</summary>
+    public bool Powder => Shape is WeaponShape.Musket or WeaponShape.Blunderbuss or WeaponShape.Flintlock or WeaponShape.SteamHammer or WeaponShape.RivetGun;
     /// <summary>Fires bullets.</summary>
-    public bool Gun => Shape is WeaponShape.BoltRifle or WeaponShape.DrumSmg or WeaponShape.ModernRifle or WeaponShape.ServicePistol;
+    public bool Gun => Shape is WeaponShape.BoltRifle or WeaponShape.DrumSmg or WeaponShape.ModernRifle or WeaponShape.ServicePistol or WeaponShape.RivetGun || BlackPowder;
+    /// <summary>Old guns: a flash, a cloud of white smoke and no brass.</summary>
+    public bool BlackPowder => Shape is WeaponShape.Musket or WeaponShape.Blunderbuss or WeaponShape.Flintlock;
     public bool Thrown => Shape is WeaponShape.ThrowingAxe or WeaponShape.Bomb or WeaponShape.Javelin or WeaponShape.Sling or WeaponShape.SunSpear or WeaponShape.StickGrenade;
     public bool Thrust => Shape is WeaponShape.Spear or WeaponShape.Dagger or WeaponShape.Rapier or WeaponShape.Trident or WeaponShape.Fists;
     /// <summary>Long-hafted weapons held with both hands apart.</summary>
     /// <summary>The sci-fi set: glowing blades and laser guns (can be switched off).</summary>
     public bool SciFi => Shape is WeaponShape.PlasmaBlade or WeaponShape.PlasmaStaff or WeaponShape.LaserPistol or WeaponShape.LaserRifle;
-    /// <summary>Short-range ranged weapons (the flamethrower) have to get close; 0 = no limit.</summary>
-    public float MaxRange => Shape == WeaponShape.Flamethrower ? 150 : 0;
+    /// <summary>Short-range ranged weapons (the flamethrower and blunderbuss) have to get close; 0 = no limit.</summary>
+    public float MaxRange => Shape == WeaponShape.Flamethrower ? 150 : Shape == WeaponShape.Blunderbuss ? 170 : 0;
     public bool Laser => Shape is WeaponShape.LaserPistol or WeaponShape.LaserRifle;
     public bool Polearm => Shape is WeaponShape.Spear or WeaponShape.Halberd or WeaponShape.Glaive or WeaponShape.Trident or WeaponShape.BoStaff;
 }
@@ -146,6 +152,18 @@ public static class Armory
         new("Baton", WeaponShape.Baton, 48, 10, 0.18f, 0.10f, 0.20f, 90, 1.10f, false, 0.40f),
         new("Service pistol", WeaponShape.ServicePistol, 40, 8, 0.20f, 0.04f, 0.16f, 50, 1.05f, false, 0.20f,
             Ranged: true, ProjectileSpeed: 1200, ReloadTime: 0.75f, ProjectileGravity: 0, Mag: 8, MagReload: 2.0f, Spread: 18),
+
+        // v6.4, the ages: a knobbly club for the Wood Age, then black powder, then steam.
+        new("Club", WeaponShape.Club, 55, 18, 0.34f, 0.10f, 0.36f, 170, 0.98f, false, 0.35f, 0.25f),
+        new("Musket", WeaponShape.Musket, 40, 26, 0.39f, 0.05f, 0.28f, 170, 0.92f, true, 0.30f,
+            Ranged: true, ProjectileSpeed: 1350, ReloadTime: 1f, ProjectileGravity: 0, Mag: 1, MagReload: 3.4f, Spread: 14),
+        new("Blunderbuss", WeaponShape.Blunderbuss, 40, 6.2f, 0.31f, 0.05f, 0.28f, 70, 0.98f, true, 0.30f,
+            Ranged: true, ProjectileSpeed: 1000, ReloadTime: 1f, ProjectileGravity: 0, Mag: 5, MagReload: 2.7f, Burst: 5, BurstGap: 0.01f, Life: 0.22f, Spread: 50),
+        new("Flintlock pistols", WeaponShape.Flintlock, 40, 15, 0.26f, 0.05f, 0.18f, 90, 1.03f, true, 0.25f,
+            Ranged: true, ProjectileSpeed: 1150, ReloadTime: 0.9f, ProjectileGravity: 0, Mag: 2, MagReload: 2.8f, Spread: 26),
+        new("Steam hammer", WeaponShape.SteamHammer, 64, 24, 0.40f, 0.12f, 0.50f, 270, 0.86f, true, 0.50f, 0.45f),
+        new("Rivet gun", WeaponShape.RivetGun, 40, 4.6f, 0.26f, 0.05f, 0.20f, 50, 0.97f, true, 0.25f,
+            Ranged: true, ProjectileSpeed: 900, ReloadTime: 1.4f, ProjectileGravity: 0, Mag: 12, MagReload: 3.0f, Burst: 3, BurstGap: 0.11f, Spread: 26),
     };
 
     public static readonly List<ShieldDef> Shields = new()
@@ -163,19 +181,19 @@ public static class Armory
     /// <summary>How likely a ranged weapon is, compared with a melee one (most fights should be up close).</summary>
     public const float RangedWeight = 0.25f;
 
-    public static Loadout RandomLoadout(Random rng, Loadout? previous, bool sciFi = true, bool enchanted = true, bool eras = true, float rangedWeight = RangedWeight)
+    public static Loadout RandomLoadout(Random rng, Loadout? previous, Func<WeaponDef, bool>? allow = null, Func<ShieldDef, bool>? allowShield = null, float rangedWeight = RangedWeight)
     {
-        for (int i = 0; i < 30; i++)
+        for (int i = 0; i < 60; i++)
         {
             var w = Weapons[rng.Next(Weapons.Count)];
             if (w.Ranged && rng.NextDouble() > rangedWeight) continue;
-            if (w.SciFi && !sciFi || w.Enchanted && !enchanted || w.Era && !eras) continue;
+            if (allow != null && !allow(w)) continue;
             if (previous is not null && previous.Weapon == w && Weapons.Count > 1) continue;
             ShieldDef? s = null;
             if (!w.TwoHanded && rng.NextDouble() < ShieldChance)
             {
-                // the riot shield only turns up with the eras pack (and mostly with a baton or pistol)
-                do s = Shields[rng.Next(Shields.Count)]; while (s.Shape == ShieldShape.Riot && !(eras && (w.Era || rng.NextDouble() < 0.2)));
+                // the riot shield mostly turns up with a baton or pistol
+                do s = Shields[rng.Next(Shields.Count)]; while ((allowShield != null && !allowShield(s)) || s.Shape == ShieldShape.Riot && !(w.Era || rng.NextDouble() < 0.2));
             }
             return new Loadout(w, s);
         }

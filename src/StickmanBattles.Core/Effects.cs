@@ -15,6 +15,7 @@ public sealed class Projectile
     public bool Dead;
     public bool Siege;           // aimed at a fort, not at anyone
     public bool Boulder;         // a catapult stone
+    public bool CannonBall;      // from a wall cannon or the steam tank (drawn as iron)
     public float Life;           // >0: fizzles out after this long (flamethrower)
     public bool Bullet;          // a gun round: fast, flat, leaves a tracer
     public bool Hex;             // Professor Hexwick's frog bolt
@@ -34,7 +35,7 @@ public sealed class Strike
     public bool Meteor;          // a falling rock from the meteor staff instead of a bolt
 }
 
-public enum SoundKind { Swing, Hit, HeavyHit, Block, Parry, Kick, Shoot, Throw, Explosion, Zap, Fire, KO, Cheer, Jump, Land, Boss, Bell, Pickup, LevelUp }
+public enum SoundKind { Swing, Hit, HeavyHit, Block, Parry, Kick, Shoot, Throw, Explosion, Zap, Fire, KO, Cheer, Jump, Land, Boss, Bell, Pickup, LevelUp, Fanfare }
 
 /// <summary>A weapon crate the player dropped. Whoever walks over it takes the weapon.</summary>
 public sealed class Pickup

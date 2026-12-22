@@ -122,7 +122,7 @@ public sealed partial class Game
             Damage = dmg, Knockback = w.Knockback * (power ? 1.5f : 1f), Kind = w.Shape, Special = w.Special,
             Life = w.Life, Bullet = w.Gun,
         });
-        f.KX -= f.Facing * (w.Gun ? (w.Shape == WeaponShape.BoltRifle ? 60 : 18) : w.Shape == WeaponShape.Flamethrower ? 6 : power ? 70 : 40); // recoil
+        f.KX -= f.Facing * (w.Gun ? (w.Shape is WeaponShape.BoltRifle or WeaponShape.Musket ? 60 : 18) : w.Shape == WeaponShape.Flamethrower ? 6 : power ? 70 : 40); // recoil
         if (w.Gun || w.Shape == WeaponShape.Bazooka) MuzzleFlash(f, origin, w);
         var sound = w.Thrown ? SoundKind.Throw : w.Shape == WeaponShape.Flamethrower ? SoundKind.Fire
             : w.Gun || w.Shape == WeaponShape.Bazooka ? SoundKind.Shoot : w.Magic || w.Laser ? SoundKind.Fire : SoundKind.Shoot;
@@ -352,7 +352,7 @@ public sealed partial class Game
         if (def.State == FState.Block && facingAttacker)
         {
             // You can't parry a sword with a crossbow, but a shield works with anything.
-            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0) + (def.GearSet == GearSets.Samurai ? 0.03f : 0) + ((def.G?.Reflex ?? 1f) - 1f) * 0.2f + (def.G?.Gifts.Contains("Cat reflexes") == true ? 0.02f : 0);
+            float window = def.Weapon.Ranged && def.Shield == null ? 0 : BaseParryWindow + (def.Shield?.ParryBonus ?? 0) + (def.GearSet == GearSets.Samurai ? 0.03f : 0) + (Has(def, LandmarkKind.Observatory) ? 0.03f : 0) + ((def.G?.Reflex ?? 1f) - 1f) * 0.2f + (def.G?.Gifts.Contains("Cat reflexes") == true ? 0.02f : 0);
             if (isProjectile && def.Shield == null) window *= 0.5f;
             if (!isProjectile) window *= att.Weapon.ParryMul; // flails swing around a guard
             if (spec.Parryable && def.StateTime <= window && !isProjectile && MeleeSwing(att) && !def.Weapon.Ranged && def.Weapon.Shape != WeaponShape.Fists
@@ -446,7 +446,7 @@ public sealed partial class Game
         }
 
         dmg *= _rng.Range(0.85f, 1.15f) * att.DamageMul * (1 - def.ArmorValue);
-        dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def);
+        dmg *= CounterMul(att, def, isProjectile, hitPoint) * KingdomMul(att, def) * AgeMul(att, def);
         if (att.IsBoss && !def.IsBoss) dmg *= 1.15f; // v6.1.1: bosses and invaders hit a bit harder
         if (finishing)
         {
@@ -482,6 +482,7 @@ public sealed partial class Game
         else if (!isProjectile && att.Y > def.Y + 15) dmg *= 1.15f; // high ground
         if (def.IsBoss) kb *= 0.4f;
         dmg = AfterHit6(att, def, blocked, isProjectile, dmg, ref kb, hitPoint);
+        dmg = HomelandGuard(att, def, isProjectile, dmg, hitPoint);
         def.Hp -= dmg;
         _lastHitDamage = dmg;
         if (!blocked && def.Horse != null && (dmg >= 12 || spec.BreaksGuard) && _rng.NextDouble() < 0.4) Dismount(def, bolt: false);
@@ -559,6 +560,7 @@ public sealed partial class Game
             if (winner.Alive)
             {
                 winner.Hp = Math.Min(winner.MaxHp, winner.Hp + (winner.IsBoss ? 20 : 35));
+                HomelandKO(winner);
                 if (winner.State is FState.Idle or FState.Recover or FState.Block) winner.SetState(FState.Victory, 1.3f);
             }
             CommentKO(winner, loser);
@@ -659,8 +661,9 @@ public sealed partial class Game
     private void Respawn(Fighter f)
     {
         bool foesShoot = Fighters.Any(o => o != f && o.Alive && !o.IsBoss && Enemies(f, o) && o.Weapon.Ranged);
-        f.Loadout = Armory.RandomLoadout(_rng, f.Loadout, Settings.SciFi, Settings.Enchanted, Settings.Eras, foesShoot ? 0.1f : Armory.RangedWeight);
+        f.Loadout = RandomLoadout(f.Loadout, f.Team, foesShoot ? 0.1f : Armory.RangedWeight);
         MaybeCultureLoadout(f);
+        MaybePrizeWeapon(f);
         f.Hp = f.MaxHp;
         f.Loaded = true;
         f.KX = 0; f.Y = 0; f.FloorY = 0; f.VY = 0; f.JumpVX = 0; f.HopY = 0;
@@ -697,6 +700,6 @@ public sealed partial class Game
         AddText($"{f.Shown} returns with {f.Loadout.Describe}!", new Vec2(right ? Width - 130 : 130, Ground - 120), 10, f.Color, life: 2.5f);
         Emit(SoundKind.Bell, 0.25f, f.X);
         MaybeBringPet(f);
-        if (Settings.Mounts && f.Horse == null && Has(f, LandmarkKind.Stables) && _rng.NextDouble() < 0.25) GiveHorse(f);
+        if (Settings.Mounts && f.Horse == null && Has(f, LandmarkKind.Stables) && _rng.NextDouble() < 0.25) { GiveHorse(f); f.SwiftHorse = CultureOf(PerkTeam(f)) == Desert; }
     }
 }

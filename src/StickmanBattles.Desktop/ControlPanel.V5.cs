@@ -121,8 +121,8 @@ internal sealed partial class ControlPanel
         }
         p.Controls.Add(Note("Also: long weapons are best against riders, heavy weapons crack shields until they shatter, and a heavy blow can snap a light blade or staff. "
             + "Shields are the answer to arrows and bullets."));
-        var list = new ListView { View = View.Details, FullRowSelect = true, Height = 300, Width = 680 };
-        foreach (var (h, w) in new[] { ("Weapon", 150), ("Kind", 110), ("Beats", 120), ("Weak against", 120), ("Notes", 170) }) list.Columns.Add(h, w);
+        var list = new ListView { View = View.Details, FullRowSelect = true, Height = 300, Width = 740 };
+        foreach (var (h, w) in new[] { ("Weapon", 150), ("Kind", 110), ("Beats", 120), ("Weak against", 120), ("Notes and ages", 220) }) list.Columns.Add(h, w);
         WeaponClass[] melee = { WeaponClass.Blade, WeaponClass.Heavy, WeaponClass.Reach };
         foreach (var w in Armory.Weapons.OrderBy(w => Game.ClassOf(w)).ThenBy(w => w.Name))
         {
@@ -133,6 +133,8 @@ internal sealed partial class ControlPanel
             if (c == WeaponClass.Heavy) notes.Add("splits shields");
             if (c == WeaponClass.Reach) notes.Add("unhorses riders");
             if (Game.Fragile(w)) notes.Add("can snap");
+            var (from, to) = Game.AgesOf(w);
+            notes.Add(from == Age.Wood && to == Age.Steam ? "every age" : from == to ? $"{from}" : $"{from} to {to}");
             if (w.Special != WeaponSpecial.None) notes.Add(w.Special.ToString().ToLowerInvariant());
             var col = Game.ClassColor(c);
             list.Items.Add(new ListViewItem(new[] { w.Name, Game.ClassName(c), beats, weak, string.Join(", ", notes) }) { ForeColor = Color.FromArgb(col.R, col.G, col.B) });
@@ -140,17 +142,22 @@ internal sealed partial class ControlPanel
         p.Controls.Add(list);
         p.Controls.Add(Heading("Kingdom landmarks"));
         p.Controls.Add(Note("In teams mode, a team whose fort is a castle builds houses, and then landmarks, faster when it's ahead. "
-            + "In 1 vs 1 the king's village grows with every challenger beaten. Each side is a European or a Japanese kingdom with its own four landmarks. "
+            + "In 1 vs 1 the king's village grows with every challenger beaten. Each of the six kingdoms has its own four landmarks. "
             + "Raiders torch the newest building first, and explosions or fire magic nearby can set it alight."));
-        for (int cul = 0; cul < 2; cul++)
+        for (int cul = 0; cul < Game.CultureCount; cul++)
         {
-            p.Controls.Add(new Label { AutoSize = true, Text = $"{Game.CultureNames[cul]} kingdoms", Font = _bold, Margin = new Padding(0, 6, 0, 0) });
+            p.Controls.Add(new Label { AutoSize = true, Text = $"{char.ToUpper(Game.KingdomNames[cul][0])}{Game.KingdomNames[cul][1..]}", Font = _bold, Margin = new Padding(0, 6, 0, 0) });
             for (int i = 0; i < Game.MaxLandmarks; i++)
             {
-                string name = Game.LandmarkName(cul, i);
-                name = name.StartsWith("a ") ? name[2..] : name;
+                string name = Game.LandmarkPlain(cul, i);
                 p.Controls.Add(new Label { AutoSize = true, Text = $"{i + 1}. {char.ToUpper(name[0])}{name[1..]}: {Game.LandmarkPerk(cul, i)}", Margin = new Padding(0, 2, 0, 0) });
             }
+        }
+        p.Controls.Add(Heading("Upgrades in each age"));
+        for (int a = 0; a < Game.AgeCount; a++)
+        {
+            var (attack, defence) = (Game.AgeUpgrades[a][0], Game.AgeUpgrades[a][1]);
+            p.Controls.Add(new Label { AutoSize = true, MaximumSize = new Size(680, 0), Text = $"{Game.AgeNames[a]}: {attack.Name} ({attack.Perk}), or {defence.Name} ({defence.Perk}).", Margin = new Padding(0, 3, 0, 0) });
         }
         return new TabPage("Weapons") { Controls = { p } };
     }

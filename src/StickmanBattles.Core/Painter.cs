@@ -25,6 +25,7 @@ public static partial class Painter
         DrawVillages(g, c);
         foreach (var fort in g.Forts) DrawFort(g, c, fort);
         if (g.StartRaidOn) DrawStartTarget(g, c);
+        foreach (var h in g.Helpers) if (h.Kind is HelperKind.Ship or HelperKind.Longship) DrawHelper(g, c, h);
         foreach (var e in g.Siege) DrawSiege(g, c, e);
         foreach (var l in g.Ladders) DrawLadder(g, c, l);
         foreach (var b in g.Barricades) DrawBarricade(g, c, b);
@@ -50,6 +51,7 @@ public static partial class Painter
         foreach (var pk in g.Pickups) DrawPickup(c, pk);
         foreach (var s in g.Strikes) if (!s.Fired) DrawStrike(g, c, s);
         foreach (var a in g.Animals) DrawAnimal(g, c, a);
+        foreach (var h in g.Helpers) if (h.Kind is HelperKind.Boar or HelperKind.Monk or HelperKind.Tank) DrawHelper(g, c, h);
         foreach (var f in g.Fighters) if (!f.Alive) DrawFighter(g, c, f);
         foreach (var f in g.Fighters) if (f.Alive) { DrawFighter(g, c, f); DrawLantern(g, c, f); }
         foreach (var p in g.Projectiles) DrawProjectile(c, p, g.Time);
@@ -101,6 +103,7 @@ public static partial class Painter
             if (g.Tournament != null) DrawBracket(g, c, g.Tournament);
             else DrawScoreboard(g, c);
             DrawCommentary(g, c);
+            DrawAgeBanner(g, c);
             DrawReplay(g, c);
             if (g.SuddenDeathOn) c.Text("SUDDEN DEATH", new Vec2(g.Width / 2, 10), 9, new Rgba(200, 30, 30, (byte)(170 + 80 * MathF.Sin(g.Time * 6))), true);
         }
@@ -118,7 +121,7 @@ public static partial class Painter
         WeaponShape.Dagger => 15, WeaponShape.Sword => 27, WeaponShape.Longsword => 37, WeaponShape.Katana => 32,
         WeaponShape.Rapier => 34, WeaponShape.Scimitar => 28, WeaponShape.Mace => 24, WeaponShape.Axe => 26,
         WeaponShape.Warhammer => 30, WeaponShape.Nunchaku => 18, WeaponShape.Flail => 30, WeaponShape.Whip => 45,
-        WeaponShape.PlasmaBlade => 38, WeaponShape.PlasmaStaff => 40,
+        WeaponShape.Club => 27, WeaponShape.SteamHammer => 34, WeaponShape.PlasmaBlade => 38, WeaponShape.PlasmaStaff => 40,
         _ when w.Polearm => 46,
         _ => Math.Clamp(w.Reach * 0.5f, 14, 46),
     };
@@ -854,6 +857,8 @@ public static partial class Painter
         if (f.Horse is { } horseCol && f.State != FState.Dead && !f.Jeep)
             DrawHorse(c, new Vec2(f.X, g.Ground - f.Y), dir, horseCol, Math.Abs(f.WalkVX) > 1 && !f.Airborne ? f.WalkPhase * 1.4f : -1, k, alpha, f.Color, f.Airborne);
         if (f.CapeGear is { } cape) DrawCape(g, c, f, s, cape, fwd, alpha);
+        int clothes = g.ClothesOf(f);
+        if (clothes >= 0) DrawClothesBehind(g, c, f, s, clothes, k, alpha);
         if (f.Legend != null) DrawLegendBehind(g, c, f, s, up, fwd, k, alpha);
 
         // soft contact shadow under the feet (shrinks as they leave the ground)
@@ -909,6 +914,7 @@ public static partial class Painter
             c.FillCircle(s.Head - fwd * 1.6f * k + up * 2.2f * k, 2.4f * k, new Rgba(255, 255, 255, (byte)(55 * alpha)));
         }
         if (f.ArmorGear is { } armor) DrawArmor(c, s, armor, fwd, k, alpha, f);
+        if (clothes >= 0) DrawClothes(c, f, s, clothes, k, alpha);
         // eye, so you can tell which way they face
         if (robot) { }
         else if (f.State != FState.Dead) c.FillCircle(s.Head + fwd * 3 * k + up * k, 1.3f * k, new Rgba(255, 255, 255, (byte)(230 * alpha)));
@@ -920,7 +926,8 @@ public static partial class Painter
             var ink = new Rgba(255, 255, 255, (byte)(230 * alpha));
             c.Line(e - dx, e + dx, ink, 1); c.Line(e - dy, e + dy, ink, 1);
         }
-        if (f.HatGear is { } hat) DrawHat(c, s.Head, up, fwd, hat, k, alpha, f.Color);
+        if (clothes >= 0 && PlainHat(f.HatGear)) DrawClothesHat(g, c, f, s.Head, up, fwd, clothes, k, alpha);
+        else if (f.HatGear is { } hat) DrawHat(c, s.Head, up, fwd, hat, k, alpha, f.Color);
         if (f.Legend != null) DrawLegendFront(g, c, f, s, up, fwd, k, alpha);
         if (f.Stone && f.FrozenUntil > g.Time) DrawStoneOver(c, s, k, alpha);
         if (f.IsBoss && f.HatGear == null && !robot && f.Legend == null && !f.Minion) DrawHat(c, s.Head, up, fwd, GearCatalog.Get("skull")!, k, alpha, f.Color);
@@ -932,6 +939,13 @@ public static partial class Painter
         }
         if (alien is not { } ak || !Game.NaturalWeapon(ak)) DrawWeapon(c, f, s.HandF, s.WeaponDir, s.Draw, alpha, k, g.Time);
         else if (ak == AlienKind.Squid) DrawTentacleLash(c, f, s, k, alpha, col, g.Time);
+        if (f.Prize != null && f.Prize == f.Weapon && f.Alive)
+        {
+            // v6.3: a gilded weapon from the bazaar catches the light along its length
+            var gd = s.WeaponDir.Normalized; float glen = f.Weapon.Ranged ? 14 * k : BladeLength(f.Weapon) * k, run = (g.Time * 0.7f + f.X * 0.01f) % 1f;
+            c.Line(s.HandF + gd * glen * 0.25f, s.HandF + gd * glen * 0.92f, new Rgba(255, 206, 70, (byte)(150 * alpha)), 1.6f * k);
+            HearthGlow(c, s.HandF + gd * glen * run, 6 * k, new Rgba(255, 220, 110, (byte)(170 * alpha)));
+        }
         if (f.WeaponWear > 0.35f && f.WearOn == f.Weapon && !f.Weapon.Ranged && f.Alive)
         {
             // v6: nicks and cracks along the blade as it wears
@@ -1565,6 +1579,10 @@ public static partial class Painter
                 c.FillCircle(p.Pos, 3.5f, new Rgba(210, 160, 255, 240));
                 break;
             }
+            case WeaponShape.Sling when p.CannonBall:
+                c.Line(p.Pos - p.Vel.Normalized * 20, p.Pos, new Rgba(214, 212, 206, 120), 5);
+                c.FillCircle(p.Pos, 5.6f, Halo); c.FillCircle(p.Pos, 4.4f, new Rgba(48, 50, 58)); c.FillCircle(p.Pos + new Vec2(-1.4f, -1.4f), 1.3f, new Rgba(130, 134, 146));
+                break;
             case WeaponShape.Sling when p.Boulder:
                 c.FillCircle(p.Pos, 8, Halo);
                 c.FillCircle(p.Pos, 6.5f, new Rgba(120, 115, 105));
@@ -1759,7 +1777,7 @@ public static partial class Painter
 
     private static void DrawCommentary(Game g, ICanvas c)
     {
-        if (g.Commentary.Count == 0 || g.Height < 150) return;
+        if (g.Commentary.Count == 0 || g.Height < 150 || g.AgeBanner != null && g.Height < 260) return;   // a new age has the top to itself
         const float size = 8.5f;
         float w = Math.Min(g.Width - 40, g.Commentary.Max(l => l.Text.Length) * size * 0.55f + 30);
         float lineH = size + 5;
@@ -1849,13 +1867,16 @@ public static partial class Painter
             c.FillCircle(p, 30 * flick, new Rgba(255, 200, 90, (byte)(20 * a)));
             c.FillCircle(p, 16 * flick, new Rgba(255, 210, 110, (byte)(30 * a)));
         }
+        // a torch stuck in the ground at each end of the wall, until the Iron Age puts braziers by the gate
         foreach (var fort in g.Forts)
         {
+            if (g.LookOf(fort.Team, 0) >= Age.Iron) continue;
             foreach (int side in new[] { -1, 1 })
             {
-                var t = new Vec2(fort.X + side * (fort.Width / 2 - 3), g.Ground - (fort.Level == 1 ? fort.Height : 40) - 12);
-                c.FillCircle(t, 30 * flick, new Rgba(255, 170, 60, (byte)(22 * a)));
-                c.Line(t + new Vec2(0, 10), t, new Rgba(90, 60, 35), 2);
+                var t = new Vec2(fort.X + side * (fort.Width / 2 - 3), g.Ground - 24);
+                if (c.Rich) HearthGlow(c, t, 34 * flick, new Rgba(255, 170, 60, (byte)(90 * a)));
+                else c.FillCircle(t, 18 * flick, new Rgba(255, 170, 60, (byte)(22 * a)));
+                c.Line(new Vec2(t.X, g.Ground), t, new Rgba(90, 60, 35), 2);
                 c.FillCircle(t + new Vec2(0, -2), 3.2f * flick, new Rgba(255, 150, 40, (byte)(230 * a)));
                 c.FillCircle(t + new Vec2(0, -3), 1.8f, new Rgba(255, 240, 150, (byte)(240 * a)));
             }
@@ -1952,8 +1973,21 @@ public static partial class Painter
         var woodDark = new Rgba(90, 60, 35, 235);
         var stone = new Rgba(150, 148, 140, 235);
         var stoneDark = new Rgba(110, 108, 100, 235);
-        if (g.CultureOf(fort.Team) == Game.Japanese) DrawFortJapanese(g, c, fort);
-        else DrawFortEuropean(g, c, fort);
+        int culture = g.CultureOf(fort.Team);
+        var look = g.LookOf(fort.Team, 0);
+        DrawFortBehind(g, c, fort, look);
+        if (look == Age.Wood && fort.Level > 1 && culture != Game.Northern) DrawFortWood(g, c, fort, culture);   // the Northern hall is timber already
+        else switch (culture)
+        {
+            case Game.Japanese: DrawFortJapanese(g, c, fort); break;
+            case Game.Highland: DrawFortHighland(g, c, fort); break;
+            case Game.Harbour: DrawFortHarbour(g, c, fort); break;
+            case Game.Northern: DrawFortNorthern(g, c, fort); break;
+            case Game.Desert: DrawFortDesert(g, c, fort); break;
+            default: DrawFortEuropean(g, c, fort); break;
+        }
+        DrawFortDressing(g, c, fort, look);
+        if (g.ChangingOver(fort.Team, 0) is >= 0 and var change) DrawChangeOver(g, c, change, fort.X, w / 2, h + 8, baseY);
         if (g.OccupiedTeam == fort.Team)
         {
             // an alien force field over the captured castle, and their flag on top
@@ -2125,7 +2159,13 @@ public static partial class Painter
             var r = RisingAt(true, j);
             var (hw, top) = BuildingSize(true, culture, j);
             if (r != null && g.Time - r.Start < Rising.Time * 0.4f) Frame(g.LandmarkX(team, j), hw, top);
-            else DrawLandmark(g, c, team, j, color);
+            else
+            {
+                var look = g.LookOf(team, n + 1 + j);
+                DrawLandmark(g, look == Age.Wood && culture != Game.Northern ? new TimberCanvas(c) : c, team, j, color);
+                DrawBuildingDressing(g, c, look, culture, g.LandmarkX(team, j), j, true, team == 1 ? 1 : -1);
+                if (g.ChangingOver(team, n + 1 + j) is >= 0 and var change) DrawChangeOver(g, c, change, g.LandmarkX(team, j), hw, top + 4, gy);
+            }
             if (r != null) DrawScaffold(g, c, r, hw, top);
         }
         for (int i = 0; i < n; i++)
@@ -2133,8 +2173,18 @@ public static partial class Painter
             float x = g.VillageHouseX(team, i);
             var r = RisingAt(false, i);
             if (r != null && g.Time - r.Start < Rising.Time * 0.4f) Frame(x, 9, 24);
-            else if (culture == Game.Japanese) DrawHouseJapanese(g, c, x, i, color, lit, gy);
-            else DrawHouseEuropean(g, c, x, i, color, lit, gy);
+            else if (g.LookOf(team, i + 1) == Age.Wood) DrawHouseWood(g, c, culture, x, i, color, lit, gy);
+            else switch (culture)
+            {
+                case Game.Japanese: DrawHouseJapanese(g, c, x, i, color, lit, gy); break;
+                case Game.Highland: DrawHouseHighland(g, c, x, i, color, lit, gy); break;
+                case Game.Harbour: DrawHouseHarbour(g, c, x, i, color, lit, gy); break;
+                case Game.Northern: DrawHouseNorthern(g, c, x, i, color, lit, gy); break;
+                case Game.Desert: DrawHouseDesert(g, c, x, i, color, lit, gy); break;
+                default: DrawHouseEuropean(g, c, x, i, color, lit, gy); break;
+            }
+            if (r == null) DrawBuildingDressing(g, c, g.LookOf(team, i + 1), culture, x, i, false, team == 1 ? 1 : -1);
+            if (r == null && g.ChangingOver(team, i + 1) is >= 0 and var changing) DrawChangeOver(g, c, changing, x, 10, 28, gy);
             if (r != null) DrawScaffold(g, c, r, 9, 24);
         }
         int outward = team == 0 ? -1 : 1;
@@ -2154,8 +2204,7 @@ public static partial class Painter
             c.Line(hip, hip + new Vec2(0, -7), ink, 1.3f);
             c.Line(hip + new Vec2(0, -6), hip + new Vec2(d * 3, -2), ink, 1.1f);
             c.FillCircle(hip + new Vec2(0, -9.5f), 2.4f, ink);
-            if (culture == Game.Japanese) c.FillPolygon(new[] { hip + new Vec2(-4.5f, -10), hip + new Vec2(0, -14), hip + new Vec2(4.5f, -10) }, new Rgba(200, 170, 100, 240));
-            c.Line(hip + new Vec2(d * 3, -2), hip + new Vec2(d * 3, 4), new Rgba(150, 110, 60, 230), 1);   // a basket handle
+            DrawVillagerExtras(c, hip, d, culture, color);
         }
     }
 
@@ -2631,7 +2680,9 @@ public static partial class Painter
     private static void DrawScoreboard(Game g, ICanvas c)
     {
         string text;
-        if (g.Mode == GameMode.Teams) text = $"Red team {g.TeamKOs[0]}   Blue team {g.TeamKOs[1]}";
+        if (g.Mode == GameMode.Teams) text = g.AgesOn && g.Forts.Length == 2
+            ? $"Red team {g.TeamKOs[0]} ({Game.AgeNames[(int)g.AgeOf(0)]})   Blue team {g.TeamKOs[1]} ({Game.AgeNames[(int)g.AgeOf(1)]})"
+            : $"Red team {g.TeamKOs[0]}   Blue team {g.TeamKOs[1]}";
         else if (g.Mode == GameMode.Duel && g.CurrentReign is { } r) text = $"King of the hill: {r.KingName} ({r.Survived} beaten)";
         else text = string.Join("   ", g.Fighters.Where(f => !f.IsBoss && f.Legend == null).Select(f => $"{f.Shown} {f.Record.Wins}"));
         var bet = g.OpenBet;

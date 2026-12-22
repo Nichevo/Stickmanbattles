@@ -271,7 +271,8 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Check("Horses: some fighters ride in, and lances joust", s => s.Mounts, (s, v) => s.Mounts = v));
         p.Controls.Add(Check("Dynasties: old fighters retire and their heirs (Rex II, Rex III...) inherit gear, grudges and know-how", s => s.Dynasties, (s, v) => s.Dynasties = v));
         p.Controls.Add(Check("Enchanted weapons: frost blades, vine whips, storm hammers, sun spears, shadow daggers, meteor staffs", s => s.Enchanted, (s, v) => s.Enchanted = v));
-        p.Controls.Add(Check("Weapons from other eras: muskets, revolvers, rifles, SMGs, flamethrowers, bazookas, plus tanks, biplanes and jeeps", s => s.Eras, (s, v) => s.Eras = v));
+        p.Controls.Add(Check("Weapons from other eras: trench clubs, rifles, SMGs, flamethrowers, bazookas, plus tanks, biplanes and jeeps", s => s.Eras, (s, v) => s.Eras = v));
+        p.Controls.Add(Check("Powder and steam weapons: muskets, blunderbusses, flintlock pistols, steam hammers and rivet guns", s => s.Powder, (s, v) => s.Powder = v));
         p.Controls.Add(Check("Legends: heroes, villains and beasts from history and myth, and superheroes and supervillains", s => s.Legends, (s, v) => s.Legends = v));
         p.Controls.Add(Check("Sci-fi set: plasma blades, laser guns, robot fighters, a robot boss and helper drones", s => s.SciFi, (s, v) => s.SciFi = v));
         p.Controls.Add(Check("Slow-motion knockouts", s => s.SlowMotion, (s, v) => s.SlowMotion = v));
@@ -290,18 +291,47 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Heading("Factions"));
         p.Controls.Add(Check("Team forts and raids (teams mode), and the king's banner (1 vs 1)", s => s.Forts, (s, v) => s.Forts = v));
         p.Controls.Add(Check("Raiders roll out catapults, ballistas and battering rams", s => s.SiegeWeapons, (s, v) => s.SiegeWeapons = v));
-        p.Controls.Add(Choice("Kingdoms", new[]
-        {
-            ("Random for each side", KingdomStyle.Random), ("One European, one Japanese", KingdomStyle.OneOfEach),
-            ("Both European", KingdomStyle.European), ("Both Japanese", KingdomStyle.Japanese),
-        }, s => s.Kingdoms, (s, v) => s.Kingdoms = v));
         p.Controls.Add(Choice("Fire", new[]
         {
             ("Off (raiders still burn buildings)", FireMode.Off), ("Light: fires are often put out", FireMode.Light), ("Harsh: fires spread and burn fast", FireMode.Harsh),
         }, s => s.Fire, (s, v) => s.Fire = v));
         p.Controls.Add(Check("Keep the kingdoms between sessions (off: they start from a bare fort each time, so you see them grow)", s => s.KingdomsCarryOver, (s, v) => s.KingdomsCarryOver = v));
-        p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (longswords and axes, or katanas and spears)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
-        p.Controls.Add(Note("A kingdom's look is picked when it starts from a bare fort, so changing it shows up the next time a side starts over (or at once when you pick One of each, Both European or Both Japanese)."));
+        p.Controls.Add(Heading("Kingdoms"));
+        var kingdoms = new[]
+        {
+            ("Random", KingdomChoice.Random), ("European", KingdomChoice.European), ("Japanese", KingdomChoice.Japanese), ("Highland clan", KingdomChoice.Highland),
+            ("Harbour town", KingdomChoice.Harbour), ("Northern Raiders", KingdomChoice.Northern), ("Desert kingdom", KingdomChoice.Desert),
+        };
+        p.Controls.Add(Choice("Red's kingdom", kingdoms, s => s.RedKingdom, (s, v) => s.RedKingdom = v));
+        p.Controls.Add(Choice("Blue's kingdom", kingdoms, s => s.BlueKingdom, (s, v) => s.BlueKingdom = v));
+        p.Controls.Add(Note("Random gives the two sides different kingdoms, picked when a side starts from a bare fort. Naming one changes that side at once."));
+        for (int k = 0; k < Game.CultureCount; k++)
+        {
+            string name = Game.CultureNames[k];
+            p.Controls.Add(Check($"{kingdoms[k + 1].Item1} can turn up at random", s => !s.KingdomsLeftOut.Contains(name),
+                (s, v) => s.KingdomsLeftOut = v ? s.KingdomsLeftOut.Where(n => n != name).ToList() : s.KingdomsLeftOut.Append(name).Distinct().ToList()));
+        }
+        p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (katanas, axes, rapiers, scimitars and so on)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
+        p.Controls.Add(Choice("Clothes", new[]
+        {
+            ("Everyone dresses like their homeland", ClothesMode.Everyone), ("Only in team battles", ClothesMode.TeamBattles), ("Off", ClothesMode.Off),
+        }, s => s.CultureClothes, (s, v) => s.CultureClothes = v));
+        p.Controls.Add(Heading("Ages (team battles)"));
+        p.Controls.Add(Choice("Pace", new[]
+        {
+            ("Off: any weapon, castles as before", AgePace.Off), ("Slow", AgePace.Slow), ("Normal", AgePace.Normal), ("Fast", AgePace.Fast),
+        }, s => s.TechAges, (s, v) => s.TechAges = v));
+        var ages = Enum.GetValues<Age>().Select(a => (Game.AgeNames[(int)a], a)).ToArray();
+        p.Controls.Add(Choice("Start in", ages, s => s.FirstAge, (s, v) => { s.FirstAge = v; if (s.LastAge < v) s.LastAge = v; }));
+        p.Controls.Add(Choice("Stop at", ages, s => s.LastAge, (s, v) => { s.LastAge = v; if (s.FirstAge > v) s.FirstAge = v; }));
+        var picks = new[] { ("Their leader decides", UpgradeChoice.Leader), ("Always attack", UpgradeChoice.Attack), ("Always defence", UpgradeChoice.Defence) };
+        p.Controls.Add(Choice("Red's upgrades", picks, s => s.RedUpgrades, (s, v) => s.RedUpgrades = v));
+        p.Controls.Add(Choice("Blue's upgrades", picks, s => s.BlueUpgrades, (s, v) => s.BlueUpgrades = v));
+        p.Controls.Add(Note("Each side learns from knockouts, quiet spells and special buildings, and moves from Wood to Stone, Iron, Gunpowder and Steam on its own. "
+            + "Weapons, castles and villages follow. Half way through each age a side picks one of two upgrades."));
+        p.Controls.Add(Row(
+            Btn("Red: next age", () => _host.Post(g => g.EnterNextAge(0))),
+            Btn("Blue: next age", () => _host.Post(g => g.EnterNextAge(1)))));
         p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(

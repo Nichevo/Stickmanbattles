@@ -16,7 +16,7 @@ public sealed partial class Game
         _ when w.Magic => WeaponClass.Magic,
         _ when w.Ranged => WeaponClass.Ranged,
         WeaponShape.Axe or WeaponShape.Warhammer or WeaponShape.Mace or WeaponShape.Flail or WeaponShape.StormHammer
-            or WeaponShape.TrenchClub or WeaponShape.Longsword => WeaponClass.Heavy,
+            or WeaponShape.TrenchClub or WeaponShape.Club or WeaponShape.SteamHammer or WeaponShape.Longsword => WeaponClass.Heavy,
         WeaponShape.Spear or WeaponShape.Halberd or WeaponShape.Glaive or WeaponShape.Trident or WeaponShape.BoStaff
             or WeaponShape.PlasmaStaff or WeaponShape.Whip or WeaponShape.VineWhip => WeaponClass.Reach,
         _ => WeaponClass.Blade,

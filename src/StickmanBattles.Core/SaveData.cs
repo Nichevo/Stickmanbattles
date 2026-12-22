@@ -129,8 +129,12 @@ public sealed class SaveData
     public int[] VillageHouses { get; set; } = { 0, 0 };
     /// <summary>Landmarks each team has built after its village (blacksmith, chapel, training yard, watchtower, great hall).</summary>
     public int[] Landmarks { get; set; } = { 0, 0 };
-    /// <summary>v6.1: each team's culture (0 European, 1 Japanese; -1 not picked yet).</summary>
+    /// <summary>v6.1: each team's culture (see Game.CultureNames; -1 not picked yet).</summary>
     public int[] Cultures { get; set; } = { -1, -1 };
+    /// <summary>v6.4: each team's age (see Age), what it has learned towards the next one, and the upgrades it picked (five a side: 0 none, 1 attack, 2 defence).</summary>
+    public int[] Ages { get; set; } = { 0, 0 };
+    public float[] Research { get; set; } = { 0, 0 };
+    public int[] AgePicks { get; set; } = new int[10];
     /// <summary>Today's challenge (see Game.Challenges).</summary>
     public string ChallengeDay { get; set; } = "";
     public string ChallengeKind { get; set; } = "";
@@ -150,6 +154,7 @@ public sealed class SaveData
         Rounds = TournamentsHeld = BossesSlain = ChallengesCompleted = 0;
         Points = BestPoints = 100;
         FortLevels = new[] { 1, 1 }; VillageHouses = new[] { 0, 0 }; Landmarks = new[] { 0, 0 }; Cultures = new[] { -1, -1 };
+        Ages = new int[2]; Research = new float[2]; AgePicks = new int[10];
         KingdomsStarted = false;
     }
 
@@ -182,7 +187,15 @@ public sealed class SaveData
 }
 
 public enum ArenaSize { Strip, Half, FullScreen }
+/// <summary>How quickly kingdoms move through the ages.</summary>
+public enum AgePace { Off, Slow, Normal, Fast }
+/// <summary>Who picks a side's upgrades.</summary>
+public enum UpgradeChoice { Leader, Attack, Defence }
 public enum KingdomStyle { Random, OneOfEach, European, Japanese }
+/// <summary>v6.3: which kingdom one side gets.</summary>
+public enum KingdomChoice { Random, European, Japanese, Highland, Harbour, Northern, Desert }
+/// <summary>v6.3: who wears their homeland's clothes.</summary>
+public enum ClothesMode { Off, TeamBattles, Everyone }
 public enum FireMode { Off, Light, Harsh }
 public enum TerrainMode { None, Generated, Windows, Both }
 public enum Hemisphere { Auto, North, South }
@@ -287,7 +300,14 @@ public sealed class Settings
     public bool Injuries { get; set; } = true;
     /// <summary>v6: in team fights, fighters pair off into one-on-one duels.</summary>
     public bool PairOff { get; set; } = true;
-    /// <summary>v6.1: which look each side's kingdom gets (European castles or Japanese castles).</summary>
+    /// <summary>v6.3: which kingdom each side gets. Random picks two different ones from those not left out.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomChoice RedKingdom { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomChoice BlueKingdom { get; set; }
+    /// <summary>v6.3: cultures that never turn up at random (names from Game.CultureNames).</summary>
+    public List<string> KingdomsLeftOut { get; set; } = new();
+    /// <summary>v6.3: fighters dress like their homeland.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public ClothesMode CultureClothes { get; set; } = ClothesMode.Everyone;
+    /// <summary>v6.1's setting, from when there were two cultures. Read from old settings and turned into the two above.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomStyle Kingdoms { get; set; } = KingdomStyle.Random;
     /// <summary>v6.1: buildings can catch fire, burn down to ruins and be rebuilt.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))] public FireMode Fire { get; set; } = FireMode.Light;
@@ -295,6 +315,15 @@ public sealed class Settings
     public bool CultureWeapons { get; set; } = true;
     /// <summary>v6.1.1: off (the default) means kingdoms start from a bare fort each time the game starts.</summary>
     public bool KingdomsCarryOver { get; set; }
+    /// <summary>v6.4: kingdoms move through the ages from Wood to Steam, at this pace.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public AgePace TechAges { get; set; } = AgePace.Normal;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Age FirstAge { get; set; } = Age.Wood;
+    [JsonConverter(typeof(JsonStringEnumConverter))] public Age LastAge { get; set; } = Age.Steam;
+    /// <summary>v6.4: which upgrade each side goes for in every age.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public UpgradeChoice RedUpgrades { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter))] public UpgradeChoice BlueUpgrades { get; set; }
+    /// <summary>v6.4: muskets, blunderbusses, flintlocks, steam hammers and rivet guns.</summary>
+    public bool Powder { get; set; } = true;
     public int Fps { get; set; } = 60;
 
     // reactions
@@ -335,6 +364,13 @@ public sealed class Settings
         SettingsVersion = CurrentVersion;
     }
 
+    /// <summary>v6.3: the old "Both European" and "Both Japanese" become a choice for each side.</summary>
+    private void SplitKingdoms()
+    {
+        if (Kingdoms is KingdomStyle.European or KingdomStyle.Japanese) RedKingdom = BlueKingdom = Kingdoms == KingdomStyle.European ? KingdomChoice.European : KingdomChoice.Japanese;
+        Kingdoms = KingdomStyle.Random;
+    }
+
     public static Settings LoadOrCreate(string path)
     {
         try
@@ -346,6 +382,8 @@ public sealed class Settings
                 // settings from before v5.1 don't have a version yet
                 using (var doc = JsonDocument.Parse(text))
                     if (!doc.RootElement.TryGetProperty(nameof(SettingsVersion), out _)) s.SettingsVersion = 0;
+                s.KingdomsLeftOut ??= new();
+                s.SplitKingdoms();
                 if (s.SettingsVersion < CurrentVersion) { s.Upgrade(); s.Save(path); }
                 return s;
             }

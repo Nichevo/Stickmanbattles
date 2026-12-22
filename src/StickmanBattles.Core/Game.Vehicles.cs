@@ -256,7 +256,7 @@ public sealed partial class Game
                         Damage = 14, Knockback = 200, Kind = WeaponShape.Bomb, Special = WeaponSpecial.Explode,
                     });
                 }
-                else if (Tournament == null) Pickups.Add(new Pickup { Pos = at, Loadout = Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras), Chest = true, Life = 45 });
+                else if (Tournament == null) Pickups.Add(new Pickup { Pos = at, Loadout = RandomLoadout(), Chest = true, Life = 45 });
             }
             if (p.X < -150 || p.X > Width + 150) p.Gone = true;
         }

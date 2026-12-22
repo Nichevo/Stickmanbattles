@@ -291,7 +291,7 @@ public sealed partial class Game
         Sparks(new Vec2(x, Ground - 20), new Rgba(150, 255, 150), 20, 1.4f);
         u.BeamTime = 1.4f;
         Emit(SoundKind.Zap, 0.6f, x);
-        string what = landmark ? $"the {LandmarkName(CultureOf(team), i)[2..].TrimStart()}" : $"a {(CultureOf(team) == Japanese ? "townhouse" : "cottage")}";
+        string what = landmark ? $"the {LandmarkPlain(CultureOf(team), i)}" : $"a {HouseWord(CultureOf(team))}";
         AddText($"The saucer beams up {what}!", new Vec2(x, Ground - 80), 11, new Rgba(60, 190, 60), life: 2.4f);
         Announce($"The aliens beam {what} up into their saucer!", new Rgba(60, 190, 60), important: false);
     }

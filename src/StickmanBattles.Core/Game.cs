@@ -139,7 +139,7 @@ public sealed partial class Game
         var rec = RecordFor(rosterIndex);
         GearCatalog.UnlockForLevel(rec);
         var brain = new Brain(rec.Brain, new Random(_rng.Next()));
-        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, Armory.RandomLoadout(_rng, null, Settings.SciFi, Settings.Enchanted, Settings.Eras))
+        var f = new Fighter(rec.Name, Roster[rosterIndex].Color, rec, brain, RandomLoadout())
         {
             LevelBonuses = Settings.LevelBonuses,
         };
@@ -218,6 +218,7 @@ public sealed partial class Game
         UpdateWeather(dt);
         UpdateLoot(dt);
         UpdateKingdomPerks(dt);
+        UpdateAges(dt);
         UpdateFires(dt);
         UpdateMonsters(dt);
         UpdateBuilding(dt);
@@ -296,7 +297,7 @@ public sealed partial class Game
         {
             // Reloading is slower on the move (but archers can still back off while they do it).
             bool moving = Math.Abs(f.WalkVX) > 1 || f.State == FState.Dodge || f.Airborne;
-            f.ReloadLeft -= moving ? dt * 0.6f : dt;
+            f.ReloadLeft -= (moving ? dt * 0.6f : dt) * ReloadSpeed(f);
             if (f.ReloadLeft <= 0)
             {
                 f.Loaded = true;
