@@ -218,6 +218,16 @@ internal sealed partial class ControlPanel : Form
 
     // ------------------------------------------------------------------ tabs
 
+    /// <summary>The monitors plugged in when the window was opened (plus the chosen one, if it isn't).</summary>
+    private (string, string)[] ScreenChoices()
+    {
+        var all = Screens.All();
+        var list = new List<(string, string)> { ("The main screen", "") };
+        list.AddRange(all.Where(m => !m.Primary).Select(m => (ScreenRules.Describe(all, m), m.Name)));
+        if (_s.Monitor != "" && all.All(m => m.Name != _s.Monitor)) list.Add(("Another screen (not plugged in, so using the main one)", _s.Monitor));
+        return list.ToArray();
+    }
+
     private TabPage GameTab()
     {
         var p = Page();
@@ -236,6 +246,12 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Heading("Arena"));
         p.Controls.Add(Choice("Arena", new[] { ("Strip above the taskbar", ArenaSize.Strip), ("Bottom half of the screen", ArenaSize.Half), ("Whole screen", ArenaSize.FullScreen) },
             s => s.Arena, (s, v) => s.Arena = v));
+        p.Controls.Add(Choice("Screen", ScreenChoices(), s => s.Monitor, (s, v) => s.Monitor = v));
+        p.Controls.Add(Choice("When something else is full-screen", new[]
+        {
+            ("Hide and pause", FullScreenMode.PauseAndHide), ("Hide, but keep fighting", FullScreenMode.HideOnly), ("Stay on top of it", FullScreenMode.Ignore),
+        }, s => s.FullScreenApps, (s, v) => s.FullScreenApps = v));
+        p.Controls.Add(Note("Games, videos and slide shows on the fighters' screen. Ctrl+Alt+H brings the fighters back while one is showing."));
         p.Controls.Add(Slider("Strip height", 120, 600, s => s.StripHeight, (s, v) => s.StripHeight = v, v => $"{v} px"));
         p.Controls.Add(Slider("Fighter size", 5, 30, s => (int)MathF.Round(s.Scale * 10), (s, v) => s.Scale = v / 10f, v => $"{v / 10f:0.0}x"));
         p.Controls.Add(Choice("Terrain", new[]
@@ -327,6 +343,7 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Note("Rain puts fires out faster and snow slows everyone down a little."));
         p.Controls.Add(Heading("Look"));
         p.Controls.Add(Check("v5 look: shaded, lit fighters, metal sheen and soft shadows (untick for the classic flat look)", s => !s.ClassicLook, (s, v) => s.ClassicLook = !v));
+        p.Controls.Add(Check("Smooth fight animation: planted feet, weighty swings and hits that knock them the right way", s => s.SmoothAnimation, (s, v) => s.SmoothAnimation = v));
         p.Controls.Add(Choice("Backdrop", new[]
         {
             ("None, see-through", Backdrop.None), ("Changes with the action", Backdrop.Auto), ("Colosseum", Backdrop.Colosseum),

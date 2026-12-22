@@ -27,7 +27,7 @@ internal static class Native
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_APP = 0x8000;
 
-    public const int SW_SHOWNOACTIVATE = 4;
+    public const int SW_HIDE = 0, SW_SHOWNOACTIVATE = 4;
     public const uint PM_REMOVE = 1;
     public const uint ULW_ALPHA = 2;
     public const int SPI_GETWORKAREA = 0x30;

@@ -89,6 +89,9 @@ internal sealed class LayeredOverlay : IDisposable
         UpdateLayeredWindow(Handle, _screenDc, ref dst, ref size, _memDc, ref src, 0, ref blend, ULW_ALPHA);
     }
 
+    /// <summary>Takes the window right off the screen (or puts it back), so a full-screen game has the screen to itself.</summary>
+    public void Show(bool on) => ShowWindow(Handle, on ? SW_SHOWNOACTIVATE : SW_HIDE);
+
     public void KeepOnTop() => SetWindowPos(Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
     private void FreeBitmap()

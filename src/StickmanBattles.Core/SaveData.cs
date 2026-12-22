@@ -261,6 +261,12 @@ public sealed class Settings
     public float Scale { get; set; } = 1.5f;
     public int StripHeight { get; set; } = 200;
     [JsonConverter(typeof(JsonStringEnumConverter))] public ArenaSize Arena { get; set; } = ArenaSize.Strip;
+    /// <summary>v6.2: which monitor they fight on (its Windows name, or empty for the main one).</summary>
+    public string Monitor { get; set; } = "";
+    /// <summary>v6.2: what happens while a game, video or slide show fills their screen.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public FullScreenMode FullScreenApps { get; set; } = FullScreenMode.PauseAndHide;
+    /// <summary>v6.2: the smoother fight animation (off: the poses from before).</summary>
+    public bool SmoothAnimation { get; set; } = true;
     [JsonConverter(typeof(JsonStringEnumConverter))] public TerrainMode Terrain { get; set; } = TerrainMode.Generated;
     public float GameSpeed { get; set; } = 1.0f;
     public bool Learning { get; set; } = true;

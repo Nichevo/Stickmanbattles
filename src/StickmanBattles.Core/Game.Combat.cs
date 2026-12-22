@@ -279,8 +279,50 @@ public sealed partial class Game
 
     // ------------------------------------------------------------------ resolving a blow
 
-    /// <summary>The heart of combat: dodge, parry, block or take the hit.</summary>
+    /// <summary>Works out a blow, then has both bodies react to it.</summary>
     private HitResult Resolve(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir, Projectile? proj = null)
+    {
+        def.Motion.Aim(KindOfBlow(att, isProjectile), dir);
+        float hp = def.Hp;
+        var result = ResolveBlow(att, def, spec, isProjectile, dir, proj);
+        switch (result)
+        {
+            case HitResult.Hit: def.Motion.Hit(Math.Max(hp - def.Hp, spec.Damage * 0.5f)); break;
+            case HitResult.Blocked: def.Motion.Jolt(spec.Damage, dir); if (!isProjectile) att.Motion.Bounce(spec.Damage); break;
+            case HitResult.Parried: def.Motion.Parry(); break;
+        }
+        return result;
+    }
+
+    private static BlowKind KindOfBlow(Fighter att, bool isProjectile)
+    {
+        if (isProjectile || att.Weapon.Ranged) return BlowKind.Gut;
+        if (att.Attack is AttackKind.Kick or AttackKind.Bash) return BlowKind.Low;
+        if (att.Weapon.Thrust) return BlowKind.Gut;
+        return att.SwingVariant switch
+        {
+            1 => BlowKind.Side, 2 => BlowKind.Rising, 3 => BlowKind.Gut, 5 => BlowKind.Overhead,
+            _ => att.Attack is AttackKind.Heavy or AttackKind.Leap || ClassOf(att.Weapon) == WeaponClass.Heavy ? BlowKind.Overhead : BlowKind.High,
+        };
+    }
+
+    /// <summary>The way a knockout throws the body: hammered down, lifted off its feet, or carried back.</summary>
+    private Vec2 FallImpulse(Fighter loser, Fighter? winner, int dir)
+    {
+        var v = new Vec2(loser.KX * 0.8f + dir * 120, -180 - Math.Abs(loser.KX) * 0.3f);
+        if (!Settings.SmoothAnimation || winner == null) return v;
+        return loser.Motion.Blow switch
+        {
+            BlowKind.Overhead => new Vec2(v.X * 0.55f, 90),
+            BlowKind.Rising => new Vec2(v.X * 0.75f, v.Y * 1.7f),
+            BlowKind.Side => new Vec2(v.X * 1.35f, v.Y * 0.8f),
+            BlowKind.Low => new Vec2(v.X * 0.8f, v.Y * 0.5f),
+            _ => v,
+        };
+    }
+
+    /// <summary>The heart of combat: dodge, parry, block or take the hit.</summary>
+    private HitResult ResolveBlow(Fighter att, Fighter def, AttackSpec spec, bool isProjectile, int dir, Projectile? proj = null)
     {
         var hitPoint = new Vec2(def.X - dir * 6 * def.Size, Ground - def.Y - 50 * def.Size);
         att.LastCombatTime = def.LastCombatTime = Time;
@@ -472,7 +514,7 @@ public sealed partial class Game
 
         // Fall over: a floppy ragdoll, thrown by the last blow.
         loser.Ragdoll = Settings.Ragdolls && loser.BossKind is not (BossKind.Dragon or BossKind.Tank or BossKind.Tentacle)
-            ? new Ragdoll(Painter.ComputeSkeleton(this, loser), new Vec2(loser.KX * 0.8f + dir * 120, -180 - Math.Abs(loser.KX) * 0.3f), _rng)
+            ? new Ragdoll(Painter.ComputeSkeleton(this, loser), FallImpulse(loser, winner, dir), _rng)
             : null;
         loser.Hp = 0;
         loser.SetState(FState.Dead);

@@ -10,6 +10,7 @@ namespace StickmanBattles.Desktop;
 
 internal static class Program
 {
+    private const int CmdScreenBase = 400;
     private const uint TrayMessage = WM_APP + 1;
     private const int HotkeyPause = 1, HotkeyQuit = 2, HotkeyHide = 3, HotkeyInteract = 4, HotkeyMute = 5, HotkeyLeaderboard = 6, HotkeyPanel = 7, HotkeyHand = 8;
     private const int CmdPause = 1, CmdHide = 2, CmdAddFighter = 3, CmdPanel = 4, CmdMute = 5, CmdLeaderboard = 6, CmdQuit = 7,
@@ -36,6 +37,9 @@ internal static class Program
     private static SoundMixer? _sound;
     private static string _dataDir = "", _savePath = "", _settingsPath = "";
     private static bool _running = true, _paused, _hidden, _saveRequested, _interactive, _firstRun;
+    private static bool _away;         // off the screen because something else is full-screen
+    private static bool _stayAnyway;   // Ctrl+Alt+H brought them back while it still is
+    private static bool Halted => _paused || (_away && _settings.FullScreenApps == FullScreenMode.PauseAndHide);
     private static float _dpiScale = 1f, _uiScale = 1f;
     private static IntPtr _trayIcon;
     private static int _renames;
@@ -91,14 +95,13 @@ internal static class Program
 
     private static void Run()
     {
-        try { _dpiScale = GetDpiForSystem() / 96f; } catch { }
-        _uiScale = _dpiScale * Math.Clamp(_settings.Scale, 0.4f, 4f);
+        ReadDpi();
 
         var (x, y, w, h) = ArenaRect();
         _overlay = new LayeredOverlay(WndProc, x, y, w, h);
         _canvas = new GdiCanvas { Scale = _uiScale };
         SetupRenderer();
-        try { _sound = new SoundMixer(() => _settings.SoundOn ? Math.Clamp(_settings.Volume, 0, 1) : 0); } catch { _sound = null; }
+        try { _sound = new SoundMixer(() => _settings.SoundOn && !_away ? Math.Clamp(_settings.Volume, 0, 1) : 0); } catch { _sound = null; }
         ControlPanel.Renamed = () => _renames++;
         NewGame();
 
@@ -118,7 +121,7 @@ internal static class Program
         timeBeginPeriod(1);
         try
         {
-            double last = _clock.Elapsed.TotalSeconds, acc = 0, lastTopmost = 0, lastSave = last, lastSnapshot = 0, lastTerrain = 0, lastDraw = 0;
+            double last = _clock.Elapsed.TotalSeconds, acc = 0, lastTopmost = 0, lastSave = last, lastSnapshot = 0, lastTerrain = 0, lastDraw = 0, lastFullScreen = 0;
             const double step = 1.0 / 60.0;
 
             while (_running)
@@ -144,7 +147,9 @@ internal static class Program
                     PollTaskbar();
                 }
 
-                if (!_paused)
+                if (now - lastFullScreen > 1) { WatchForFullScreen(); lastFullScreen = now; }
+
+                if (!Halted)
                 {
                     float speed = Math.Clamp(_settings.GameSpeed, 0.1f, 5f);
                     acc += frame * speed;
@@ -152,17 +157,17 @@ internal static class Program
                     while (acc >= step && steps++ < 8) { _game.Update((float)step); acc -= step; }
                     if (acc > step) acc = 0;
                 }
-                if (!_hidden && !_interactive) ReactToInput(now);
+                if (!_hidden && !_away && !_interactive) ReactToInput(now);
 
                 double drawEvery = 1.0 / Math.Clamp(_settings.Fps, 10, 60);
-                if (now - lastDraw >= drawEvery - 0.002)
+                if (!_away && now - lastDraw >= drawEvery - 0.002)
                 {
                     lastDraw = now;
                     Render();
                 }
 
-                if (now - lastTopmost > 2) { _overlay.KeepOnTop(); FollowWorkArea(); lastTopmost = now; }
-                if (now - lastTerrain > 0.5) { UpdateWindowTerrain(); lastTerrain = now; }
+                if (!_away && now - lastTopmost > 2) { _overlay.KeepOnTop(); FollowWorkArea(); lastTopmost = now; }
+                if (!_away && now - lastTerrain > 0.5) { UpdateWindowTerrain(); lastTerrain = now; }
                 if (now - lastSnapshot > 0.5)
                 {
                     try { _snapshot = Snapshots.Build(_game, _settings, _save, _paused, !_settings.SoundOn, _renames); } catch { }
@@ -170,6 +175,7 @@ internal static class Program
                 }
                 if (_saveRequested && now - lastSave > 10) { TrySave(); _saveRequested = false; lastSave = now; }
 
+                if (_away && Halted) { Thread.Sleep(50); continue; }   // leave the whole computer to the game
                 double spare = step - (_clock.Elapsed.TotalSeconds - now);
                 Thread.Sleep(spare > 0.002 ? (int)(spare * 1000) : 1);
             }
@@ -249,13 +255,14 @@ internal static class Program
     }
 
     /// <summary>
-    /// Where the fighters live. The strip sits on top of the taskbar across the primary screen;
+    /// Where the fighters live. The strip sits on top of the taskbar across the chosen screen;
     /// the half and whole-screen arenas cover more of the work area (and let fighters climb on windows).
     /// </summary>
     private static (int x, int y, int w, int h) ArenaRect()
     {
         var wa = new RECT();
-        SystemParametersInfo(SPI_GETWORKAREA, 0, ref wa, 0);
+        if (CurrentScreen() is { } s) wa = new RECT { Left = s.WorkX1, Top = s.WorkY1, Right = s.WorkX2, Bottom = s.WorkY2 };
+        else SystemParametersInfo(SPI_GETWORKAREA, 0, ref wa, 0);
         int workH = wa.Bottom - wa.Top;
         int h = _settings.Arena switch
         {
@@ -271,13 +278,47 @@ internal static class Program
     {
         var (x, y, w, h) = ArenaRect();
         if (w < 100 || h < 60) return;   // mid-change, or no screen right now
-        if (x != _overlay.X || y != _overlay.Y || w != _overlay.Width || h != _overlay.Height) { try { ApplyLayout(); } catch { } }
+        bool dpiChanged = CurrentScreen() is { } s && Math.Abs(s.Dpi - _dpiScale) > 0.01f;
+        if (dpiChanged || x != _overlay.X || y != _overlay.Y || w != _overlay.Width || h != _overlay.Height) { try { ApplyLayout(); } catch { } }
+    }
+
+    /// <summary>The monitor picked in the settings (the main one if it's unplugged), or null if Windows won't say.</summary>
+    private static ScreenInfo? CurrentScreen() => ScreenRules.Pick(Screens.All(), _settings.Monitor);
+
+    private static void ReadDpi()
+    {
+        if (CurrentScreen() is { } s) _dpiScale = s.Dpi;
+        else try { _dpiScale = GetDpiForSystem() / 96f; } catch { }
+        _uiScale = _dpiScale * Math.Clamp(_settings.Scale, 0.4f, 4f);
+    }
+
+    /// <summary>Once a second: get out of the way of full-screen games, videos and slide shows, and come back afterwards.</summary>
+    private static void WatchForFullScreen()
+    {
+        bool full = _settings.FullScreenApps != FullScreenMode.Ignore && CurrentScreen() is { } s && Screens.FullScreenAppOn(s, _overlay.Handle);
+        if (!full) _stayAnyway = false;
+        SetAway(full && !_stayAnyway);
+    }
+
+    private static void SetAway(bool away)
+    {
+        if (away == _away) return;
+        _away = away;
+        if (away && _interactive) SetInteractive(false);   // also puts down anyone being held
+        _overlay.Show(!away);
+        if (!away) { _overlay.KeepOnTop(); FollowWorkArea(); }
+    }
+
+    /// <summary>Ctrl+Alt+H. While they're away for a full-screen app it brings them back over it instead.</summary>
+    private static void ToggleHidden()
+    {
+        if (_away) { _stayAnyway = true; _hidden = false; SetAway(false); }
+        else _hidden = !_hidden;
     }
 
     private static void ApplyLayout()
     {
-        try { _dpiScale = GetDpiForSystem() / 96f; } catch { }
-        _uiScale = _dpiScale * Math.Clamp(_settings.Scale, 0.4f, 4f);
+        ReadDpi();
         var (x, y, w, h) = ArenaRect();
         _overlay.Resize(x, y, w, h);
         _canvas.Scale = _uiScale;
@@ -295,8 +336,8 @@ internal static class Program
     {
         try
         {
-            var (ax, _, _, _) = ArenaRect();
-            if (Taskbar.StartButtonScreenX(_dpiScale) is { } sx)
+            var (ax, _, aw, _) = ArenaRect();
+            if (Taskbar.StartButtonScreenX(_dpiScale, ax, ax + aw) is { } sx)
                 _game.StartButtonX = Math.Clamp((sx - ax) / _uiScale, 20, _game.Width - 20);
             var (charging, percent, hasBattery) = Taskbar.Power();
             _game.PowerChanged(charging, percent, hasBattery);
@@ -316,12 +357,13 @@ internal static class Program
         var old = _settings;
         _settings = ns;
         ns.Save(_settingsPath);
-        bool layout = old.Arena != ns.Arena || old.StripHeight != ns.StripHeight || Math.Abs(old.Scale - ns.Scale) > 0.001f;
+        bool layout = old.Arena != ns.Arena || old.Monitor != ns.Monitor || old.StripHeight != ns.StripHeight || Math.Abs(old.Scale - ns.Scale) > 0.001f;
         bool fresh = old.Mode != ns.Mode || (ns.Mode == GameMode.FreeForAll && old.Fighters != ns.Fighters)
             || (ns.Mode == GameMode.Teams && old.TeamSize != ns.TeamSize);
         if (fresh) { TrySave(); NewGame(); }
         else _game.ApplySettings(ns);
-        if (layout) ApplyLayout();
+        if (layout) { ApplyLayout(); _lastTaskbarPoll = -100; }
+        if (old.FullScreenApps != ns.FullScreenApps || old.Monitor != ns.Monitor) WatchForFullScreen();
     }
 
     private static void UpdateWindowTerrain()
@@ -485,7 +527,7 @@ internal static class Program
                 {
                     case HotkeyPause: _paused = !_paused; break;
                     case HotkeyQuit: _running = false; break;
-                    case HotkeyHide: _hidden = !_hidden; break;
+                    case HotkeyHide: ToggleHidden(); break;
                     case HotkeyInteract: SetInteractive(!_interactive); break;
                     case HotkeyMute: ToggleMute(); break;
                     case HotkeyLeaderboard: ToggleLeaderboard(); break;
@@ -512,7 +554,7 @@ internal static class Program
                 return IntPtr.Zero;
 
             case WM_DISPLAYCHANGE:
-                try { ApplyLayout(); } catch { }
+                if (!_away) { try { ApplyLayout(); } catch { } }   // a game changing the resolution: fit in again when it's gone
                 return IntPtr.Zero;
 
             case WM_CLOSE:
@@ -597,12 +639,21 @@ internal static class Program
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)sizeMenu.ToInt64(), "Size");
         AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)modeMenu.ToInt64(), "Mode");
+        var screens = Screens.All();
+        if (screens.Count > 1)
+        {
+            var screenMenu = CreatePopupMenu();
+            var current = ScreenRules.Pick(screens, _settings.Monitor);
+            for (int i = 0; i < screens.Count; i++)
+                AppendMenu(screenMenu, MF_STRING | (screens[i] == current ? MF_CHECKED : 0), (UIntPtr)(uint)(CmdScreenBase + i), ScreenRules.Describe(screens, screens[i]));
+            AppendMenu(menu, MF_POPUP, (UIntPtr)(ulong)screenMenu.ToInt64(), "Screen");
+        }
         AppendMenu(menu, MF_STRING | (_game.Mode != GameMode.FreeForAll || _game.Fighters.Count >= Game.Roster.Length ? MF_GRAYED : 0), (UIntPtr)CmdAddFighter, "Add a fighter (free for all)");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_STRING | (!_settings.SoundOn ? MF_CHECKED : 0), (UIntPtr)CmdMute, "Mute\tCtrl+Alt+M");
         AppendMenu(menu, MF_STRING | (_settings.ShowLeaderboard ? MF_CHECKED : 0), (UIntPtr)CmdLeaderboard, "Leaderboard\tCtrl+Alt+L");
         AppendMenu(menu, MF_STRING | (_paused ? MF_CHECKED : 0), (UIntPtr)CmdPause, "Pause\tCtrl+Alt+P");
-        AppendMenu(menu, MF_STRING | (_hidden ? MF_CHECKED : 0), (UIntPtr)CmdHide, "Hide\tCtrl+Alt+H");
+        AppendMenu(menu, MF_STRING | (_hidden ? MF_CHECKED : 0), (UIntPtr)CmdHide, _away ? "Show over the full-screen app\tCtrl+Alt+H" : "Hide\tCtrl+Alt+H");
         AppendMenu(menu, MF_SEPARATOR, UIntPtr.Zero, null);
         AppendMenu(menu, MF_STRING, (UIntPtr)CmdQuit, "Quit\tCtrl+Alt+Q");
 
@@ -615,6 +666,14 @@ internal static class Program
         {
             var s = _settings.Clone();
             s.Scale = Sizes[cmd - CmdSizeBase].Scale;
+            ApplySettings(s);
+            return;
+        }
+        if (cmd >= CmdScreenBase && cmd < CmdScreenBase + screens.Count)
+        {
+            var s = _settings.Clone();
+            var picked = screens[cmd - CmdScreenBase];
+            s.Monitor = picked.Primary ? "" : picked.Name;
             ApplySettings(s);
             return;
         }
@@ -640,7 +699,7 @@ internal static class Program
             case CmdBoss: _game.SummonBoss(); break;
             case CmdTournament: _game.StartTournament(); break;
             case CmdPause: _paused = !_paused; break;
-            case CmdHide: _hidden = !_hidden; break;
+            case CmdHide: ToggleHidden(); break;
             case CmdMute: ToggleMute(); break;
             case CmdLeaderboard: ToggleLeaderboard(); break;
             case CmdAddFighter: _game.AddFighter(); break;
