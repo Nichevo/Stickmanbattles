@@ -19,6 +19,28 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.3
+
+![Highland fighters raid a Harbour town](docs/v63-kingdoms.gif)
+
+* **Four new kingdoms:** **Highland**, **Harbour**, **Northern Raiders** and **Desert** join European and Japanese, each with its own castle
+  at every level, houses, flags, favourite weapons and shields. Pick each side's kingdom, or leave it to chance and choose which ones
+  can turn up.
+* **Fourteen new special buildings:**
+  * Highland: clan forge, war-horn hall, **beast pens** (a war boar bowls the other side over) and **standing stones** (a rune shield
+    sometimes swallows a killing blow).
+  * Harbour: **lighthouse** (raiders are seen early and dazzled), **shipwright's yard** (a catapult ship sails in and lobs stones),
+    **alchemist** (healing potions, and fire bombs for raiders) and **cathedral** (a healer monk walks out to the worst hurt).
+  * Northern Raiders: **mead hall** (knockouts heal more and inspire), **rune stones** (arrows and magic hurt less), **smokehouse**
+    (healing between fights) and **longship dock** (raids arrive by longship with an extra raider).
+  * Desert: **bazaar** (gilded weapons that hit 15% harder), **desert stable** (fast horses), **water garden** (quicker breath, and fires
+    go out fast) and **observatory** (parries are easier to time).
+* **Clothing for all six:** kilts, sailor stripes, fur cloaks, desert robes, tabards and hakama, worn under any armour. Villagers dress
+  the part too. Everyone, team battles only, or off.
+* **Even odds:** every kingdom was played against every other, and each side wins between 45% and 55% of the time.
+
+![Highland, Harbour, Northern and Desert castles, and the clothing of all six kingdoms](docs/v63-kingdoms.png)
+
 ## New in v6.2
 
 ![The same fight before and after: planted feet, weighty swings, and hits that knock them the right way](docs/v62-animation.gif)

@@ -138,7 +138,7 @@ public sealed class Fighter
         Chill = 0; ChillUntil = FrozenUntil = RootedUntil = BlindUntil = 0; SlowMul = 1;
         BurstLeft = 0; AmmoFor = null; ShrugUsed = false; ArmorWear = 0;
         Binding = false; BindWith = null; KnockedDown = false; DroppedWeapon = null; ShieldWear = 0; Finisher = false; CounterNoted = null;
-        FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; HealRetreats = 0; BaitUntil = 0;
+        FrogUntil = 0; Stone = false; Healing = false; HealTried = false; SecondWindUsed = false; RuneShieldUsed = false; PotionUsed = false; HealRetreats = 0; BaitUntil = 0;
         WeaponWear = 0; WearOn = null; LegHurt = ArmHurt = 0; HitRun = 0; WindedUntil = 0; LowPoint = 1; Duel = null;
         if (MechMax > 0) { Size = MechSize > 0 ? MechSize : 1; MechHp = MechMax = 0; }
     }
@@ -178,6 +178,9 @@ public sealed class Fighter
     public int HealRetreats;
     public float HealTime, BaitUntil;
     public bool SecondWindUsed;
+    public bool RuneShieldUsed, PotionUsed;      // v6.3: once a life each
+    public WeaponDef? Prize;                     // v6.3: the gilded weapon a bazaar sent it out with
+    public bool SwiftHorse;                      // v6.3: riding a desert horse
     public Fighter? Grabbed;          // kraken: who this tentacle is holding
     public float SlamX, GrabUntil;
     public int BossSide = -1;         // boss wars: which side this boss is on
@@ -222,7 +225,7 @@ public sealed class Fighter
     public float Reach => Weapon.Ranged ? 0 : Weapon.Reach * Size * (G?.Reach ?? 1f) * (G?.Gifts.Contains("Long arms") == true ? 1.06f : 1f);
 
     public float WalkSpeed => BaseWalkSpeed * Weapon.SpeedMul * (Shield?.SpeedMul ?? 1f)
-        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? (Jeep ? 2.0f : 1.45f) : 1f) * (MechHp > 0 ? 0.85f : 1f) * SpeedBoost * (Sleepy ? 0.85f : 1f) * SlowMul * (LegHurt > 0 ? 0.6f : 1f) * (G?.Speed ?? 1f) * (G?.Gifts.Contains("Quick feet") == true ? 1.06f : 1f) * (G?.Flaws.Contains("Heavy-footed") == true ? 0.94f : 1f);
+        * (InspiredUntil > 0 ? 1.15f : 1f) * (ArmorGear?.SpeedMul ?? 1f) * (IsBoss ? 0.85f : 1f) * (Exhausted ? 0.85f : 1f) * (Horse != null ? (Jeep ? 2.0f : SwiftHorse ? 1.65f : 1.45f) : 1f) * (MechHp > 0 ? 0.85f : 1f) * SpeedBoost * (Sleepy ? 0.85f : 1f) * SlowMul * (LegHurt > 0 ? 0.6f : 1f) * (G?.Speed ?? 1f) * (G?.Gifts.Contains("Quick feet") == true ? 1.06f : 1f) * (G?.Flaws.Contains("Heavy-footed") == true ? 0.94f : 1f);
     /// <summary>Set by the game when the laptop battery is nearly flat.</summary>
     public bool Sleepy;
 

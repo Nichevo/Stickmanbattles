@@ -15,6 +15,7 @@ public sealed partial class Game
     private void MaybeBringHorse(Fighter f)
     {
         if (!Settings.Mounts || f.IsBoss || f.Horse != null || _rng.NextDouble() > 0.15) return;
+        f.SwiftHorse = false;
         f.Horse = HorseColors[_rng.Next(HorseColors.Length)];
     }
 
@@ -22,6 +23,7 @@ public sealed partial class Game
     public void GiveHorse(Fighter f)
     {
         if (f.IsBoss || f.Horse != null || !f.Alive) return;
+        f.SwiftHorse = false;
         f.Horse = HorseColors[_rng.Next(HorseColors.Length)];
         AddText($"{f.Shown} saddles up!", new Vec2(f.X, Ground - f.Y - f.Height - 30), 9, f.Color, life: 1.6f);
     }

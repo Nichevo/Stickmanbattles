@@ -1,7 +1,12 @@
 namespace StickmanBattles.Core;
 
-/// <summary>The eight special buildings: four European, then four Japanese, in the order each culture builds them.</summary>
-public enum LandmarkKind { Forge, Stables, GreatHall, SiegeWorkshop, Swordsmith, Dojo, Shrine, FireTower }
+/// <summary>The special buildings. Which culture builds which, and in what order, is in Game.CultureLandmarks.</summary>
+public enum LandmarkKind
+{
+    Forge, Stables, GreatHall, SiegeWorkshop, Swordsmith, Dojo, Shrine, FireTower,
+    // v6.3
+    BeastPens, StandingStones, Lighthouse, Shipwright, Alchemist, Cathedral, MeadHall, RuneStones, Smokehouse, LongshipDock, Bazaar, WaterGarden, Observatory,
+}
 
 /// <summary>A house or landmark on fire. Only the newest building of a village can burn, so the count stays a count.</summary>
 public sealed class BuildingFire
@@ -40,14 +45,10 @@ public sealed class Rising
 }
 
 /// <summary>
-/// v6.1: kingdoms with a culture. Each side of the arena is a European or a Japanese kingdom (picked at random, or as set),
-/// with its own castle, houses, weapons and four special buildings. Buildings can catch fire, burn to ruins and be rebuilt.
+/// v6.1: buildings can catch fire, burn to ruins and be rebuilt. (Who the kingdoms are is in Game.Homelands.cs.)
 /// </summary>
 public sealed partial class Game
 {
-    public const int European = 0, Japanese = 1;
-    public static readonly string[] CultureNames = { "European", "Japanese" };
-
     private readonly List<BuildingFire> _fires = new();
     private readonly List<Ruin> _ruins = new();
     private readonly List<Rising> _rising = new();
@@ -55,90 +56,6 @@ public sealed partial class Game
     public IReadOnlyList<Ruin> Ruins => _ruins;
     public IReadOnlyList<Rising> RisingBuildings => _rising;
     public int FiresStarted, FiresPutOut, BuildingsBurned, HornsBlown, BellsRung;
-
-    /// <summary>The culture of a kingdom: team 0 or 1, or -1 for the king's village in 1 vs 1 (fixed by the king's name).</summary>
-    public int CultureOf(int team)
-    {
-        if (team is 0 or 1) return Math.Clamp(Save.Cultures.ElementAtOrDefault(team), 0, 1);
-        if (CurrentReign is { } r)
-        {
-            if (Settings.Kingdoms == KingdomStyle.European) return European;
-            if (Settings.Kingdoms == KingdomStyle.Japanese) return Japanese;
-            int h = 0;
-            foreach (char ch in r.King) h = h * 31 + ch;
-            return (h & 1) == 0 ? European : Japanese;
-        }
-        return European;
-    }
-
-    /// <summary>Picks each side's culture when its kingdom is new (a bare palisade with no houses), or when the setting forces it.</summary>
-    private void AssignCultures()
-    {
-        if (Save.Cultures.Length < 2) Save.Cultures = new[] { -1, -1 };
-        if (Save.Landmarks.Length == 2) for (int t = 0; t < 2; t++) Save.Landmarks[t] = Math.Min(Save.Landmarks[t], MaxLandmarks);
-        bool Fresh(int t) => Save.Cultures[t] < 0 || (Save.FortLevels.ElementAtOrDefault(t) <= 1 && Save.VillageHouses.ElementAtOrDefault(t) == 0 && Save.Landmarks.ElementAtOrDefault(t) == 0);
-        switch (Settings.Kingdoms)
-        {
-            case KingdomStyle.European: Save.Cultures[0] = Save.Cultures[1] = European; return;
-            case KingdomStyle.Japanese: Save.Cultures[0] = Save.Cultures[1] = Japanese; return;
-            case KingdomStyle.OneOfEach:
-                if (Save.Cultures[0] < 0 || Save.Cultures[0] == Save.Cultures[1] || Fresh(0) && Fresh(1))
-                {
-                    if (Fresh(0) && Fresh(1)) Save.Cultures[0] = _rng.Next(2);
-                    else if (Save.Cultures[0] < 0) Save.Cultures[0] = 1 - Math.Max(0, Save.Cultures[1]);
-                    Save.Cultures[1] = 1 - Save.Cultures[0];
-                }
-                return;
-            default:
-                for (int t = 0; t < 2; t++) if (Fresh(t)) Save.Cultures[t] = _rng.Next(2);
-                return;
-        }
-    }
-
-    /// <summary>Called when a fort falls back to a bare palisade with nothing behind it: the next kingdom there may be different.</summary>
-    private void MaybeNewCulture(int team)
-    {
-        if (Settings.Kingdoms != KingdomStyle.Random || team is not (0 or 1)) return;
-        if (Save.FortLevels.ElementAtOrDefault(team) > 1 || Save.VillageHouses.ElementAtOrDefault(team) > 0 || Save.Landmarks.ElementAtOrDefault(team) > 0) return;
-        int was = Save.Cultures[team];
-        Save.Cultures[team] = _rng.Next(2);
-        if (was != Save.Cultures[team])
-            Announce($"The {TeamName(team).ToLowerInvariant()} side starts over as a {CultureNames[Save.Cultures[team]]} kingdom.", TeamColors[team], important: false);
-    }
-
-    public string FortWord(int team, int level) => (CultureOf(team), level) switch
-    {
-        (Japanese, 1) => "a bamboo fence",
-        (Japanese, 2) => "a plaster wall",
-        (Japanese, 3) => "a turret",
-        (Japanese, _) => "a castle keep",
-        (_, 1) => "a palisade",
-        (_, 2) => "a stone wall",
-        (_, 3) => "a tower",
-        _ => "a castle",
-    };
-
-    // ------------------------------------------------------------------ culture weapons
-
-    private static readonly string[][] CultureWeapons =
-    {
-        new[] { "Longsword", "Axe", "Warhammer", "Mace", "Sword", "Flail", "Crossbow", "Halberd" },
-        new[] { "Katana", "Spear", "Glaive", "Bow", "Bo staff", "Nunchaku", "Katana", "Spear" },
-    };
-    private static readonly float[] CultureShieldChance = { 0.6f, 0.15f };
-
-    /// <summary>About half the time, a teams-mode fighter comes back with one of its kingdom's own weapons.</summary>
-    private void MaybeCultureLoadout(Fighter f)
-    {
-        if (!Settings.CultureWeapons || Forts.Length != 2 || f.Team is not (0 or 1) || f.IsBoss || f.Legend != null || _rng.NextDouble() > 0.5) return;
-        var names = CultureWeapons[CultureOf(f.Team)];
-        var w = Armory.Weapons.FirstOrDefault(x => x.Name == names[_rng.Next(names.Length)]);
-        if (w == null || (w.Ranged && _rng.NextDouble() > 0.5)) return;
-        ShieldDef? s = null;
-        if (!w.TwoHanded && _rng.NextDouble() < CultureShieldChance[CultureOf(f.Team)])
-            s = Armory.Shields.Where(x => x.Shape != ShieldShape.Riot).ElementAt(_rng.Next(Armory.Shields.Count(x => x.Shape != ShieldShape.Riot)));
-        f.Loadout = new Loadout(w, s);
-    }
 
     // ------------------------------------------------------------------ building, ruins
 
@@ -182,7 +99,7 @@ public sealed partial class Game
             Needed = raid ? 6 : Settings.Fire == FireMode.Harsh ? _rng.Range(9f, 13f) : _rng.Range(14f, 20f),
         });
         FiresStarted++;
-        string what = landmark ? $"the {LandmarkName(CultureOf(team), i)[2..].TrimStart()}" : $"a {(CultureOf(team) == Japanese ? "townhouse" : "cottage")}";
+        string what = landmark ? $"the {LandmarkPlain(CultureOf(team), i)}" : $"a {HouseWord(CultureOf(team))}";
         AddText($"FIRE! {what} is burning!", new Vec2(BuildingX(team, landmark, i), Ground - 60), 10, new Rgba(230, 110, 30), life: 2.2f);
         Announce($"Fire in the {TeamName(team).ToLowerInvariant()} village: {what} is burning!", new Rgba(230, 110, 30), important: false);
         Emit(SoundKind.Fire, 0.4f, BuildingX(team, landmark, i));
@@ -234,7 +151,7 @@ public sealed partial class Game
             {
                 // The villagers' bucket chain, helped by rain and a fire watchtower.
                 float chance = Settings.Fire == FireMode.Harsh ? 0.015f : 0.045f;
-                if (HasLandmark(f.Team, LandmarkKind.FireTower)) chance *= 2.5f;
+                if (HasLandmark(f.Team, LandmarkKind.FireTower) || HasLandmark(f.Team, LandmarkKind.WaterGarden)) chance *= 2.5f;
                 if (Weather is WeatherKind.Rain or WeatherKind.Storm) chance += 0.12f * WeatherAmount;
                 if (Weather == WeatherKind.Snow) chance += 0.05f * WeatherAmount;
                 if (f.Burn > 1.5f && _rng.NextDouble() < chance * dt)
@@ -255,7 +172,7 @@ public sealed partial class Game
             AddRuin(f.Team, f.Landmark, f.Index);
             for (int n = 0; n < 4; n++) Dust(f.X + _rng.Range(-12f, 12f), Ground, 2);
             ShakeScreen(0.12f);
-            string what = f.Landmark ? $"the {LandmarkName(CultureOf(f.Team), f.Index)[2..].TrimStart()}" : $"a {(CultureOf(f.Team) == Japanese ? "townhouse" : "cottage")}";
+            string what = f.Landmark ? $"the {LandmarkPlain(CultureOf(f.Team), f.Index)}" : $"a {HouseWord(CultureOf(f.Team))}";
             AddText($"{what} burns down", new Vec2(f.X, Ground - 50), 10, new Rgba(120, 70, 40), life: 2f);
             Announce($"{char.ToUpper(what[0])}{what[1..]} in the {TeamName(f.Team).ToLowerInvariant()} village burns to the ground.", f.Raid ? TeamColors[1 - f.Team] : new Rgba(120, 70, 40));
             MaybeNewCulture(f.Team);
@@ -312,7 +229,7 @@ public sealed partial class Game
         Sparks(new Vec2(x, Ground - 20), new Rgba(150, 120, 90), 12, 1.2f);
         ShakeScreen(0.25f);
         Emit(SoundKind.HeavyHit, 0.8f, x);
-        string what = landmark ? $"the {LandmarkName(CultureOf(team), i)[2..].TrimStart()}" : $"a {(CultureOf(team) == Japanese ? "townhouse" : "cottage")}";
+        string what = landmark ? $"the {LandmarkPlain(CultureOf(team), i)}" : $"a {HouseWord(CultureOf(team))}";
         AddText($"{by.Shown} smashes {what}!", new Vec2(x, Ground - 70), 11, by.Color, life: 2.2f);
         Announce($"{by.Shown} smashes {what} in the {TeamName(team).ToLowerInvariant()} village!", by.Color);
         MaybeNewCulture(team);
@@ -324,7 +241,7 @@ public sealed partial class Game
         if (!HasLandmark(team, LandmarkKind.FireTower)) return;
         BellsRung++;
         foreach (var f in Fighters.Where(f => f.Alive && f.Team == team && !f.IsBoss)) f.InspiredUntil = Math.Max(f.InspiredUntil, Time + 4);
-        float x = LandmarkX(team, 3);
+        float x = LandmarkX(team, LandmarkSlot(CultureOf(team), LandmarkKind.FireTower));
         Emit(SoundKind.Bell, 0.5f, x);
         AddText("the bell rings!", new Vec2(x, Ground - 90), 10, TeamColors[team], life: 2f);
     }

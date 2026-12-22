@@ -5,7 +5,14 @@ public static partial class Painter
 {
     private static void DrawLandmark(Game g, ICanvas c, int team, int i, Rgba color)
     {
-        if (g.CultureOf(team) == Game.Japanese) { DrawLandmarkJapanese(g, c, team, i, color); return; }
+        switch (g.CultureOf(team))
+        {
+            case Game.Japanese: DrawLandmarkJapanese(g, c, team, i, color); return;
+            case Game.Highland: DrawLandmarkHighland(g, c, team, i, color); return;
+            case Game.Harbour: DrawLandmarkHarbour(g, c, team, i, color); return;
+            case Game.Northern: DrawLandmarkNorthern(g, c, team, i, color); return;
+            case Game.Desert: DrawLandmarkDesert(g, c, team, i, color); return;
+        }
         float x = g.LandmarkX(team, i), gy = g.Ground;
         var halo = Halo.WithAlpha(0.8f);
         var stone = new Rgba(170, 165, 160, 240); var stoneDark = new Rgba(120, 115, 110, 240);

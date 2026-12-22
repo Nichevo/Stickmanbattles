@@ -19,13 +19,13 @@ public sealed partial class Game
 
     public const int MaxLandmarks = 4;
 
-    /// <summary>Landmark i of each culture (0 European, 1 Japanese): its name and what it does for the team.</summary>
+    /// <summary>Landmark i of each culture: its name and what it does for the team.</summary>
     public static readonly (string Name, string Perk)[][] LandmarkInfo =
     {
         new[]
         {
             ("a forge", "the team hits 6% harder and its weapons wear out slower"),
-            ("stables", "a quarter of the team's fighters ride back in on a horse"),
+            ("a stable block", "a quarter of the team's fighters ride back in on a horse"),
             ("a great hall", "now and then a war horn sounds and the whole team fights inspired"),
             ("a siege workshop", "the team's raids always bring a siege engine, and a tougher one"),
         },
@@ -36,10 +36,40 @@ public sealed partial class Game
             ("a shrine", "the team heals between fights and finds second winds more often"),
             ("a fire watchtower", "the team fights 15% harder at home, rings the bell on raiders and puts out fires fast"),
         },
+        new[]
+        {
+            ("a clan forge", "the team hits 6% harder and its weapons wear out slower"),
+            ("some beast pens", "now and then a war boar charges in and bowls the other side over"),
+            ("a war-horn hall", "now and then a war horn sounds and the whole team fights inspired"),
+            ("a ring of standing stones", "a rune shield sometimes swallows a killing blow, once a life"),
+        },
+        new[]
+        {
+            ("a lighthouse", "raiders are sighted early: they're dazzled and the team fights inspired"),
+            ("a shipwright's yard", "now and then a catapult ship sails in and lobs stones at the other side"),
+            ("an alchemist's shop", "badly hurt fighters gulp a healing potion, and raiders bring a fire bomb"),
+            ("a cathedral", "a healer monk walks out to patch up the worst hurt"),
+        },
+        new[]
+        {
+            ("a mead hall", "every knockout is toasted: the winner heals more and fights inspired"),
+            ("some rune stones", "arrows, bullets and magic hurt the team 25% less"),
+            ("a smokehouse", "the team is well fed and heals between fights"),
+            ("a longship dock", "raiders come by longship: one more of them, and inspired"),
+        },
+        new[]
+        {
+            ("a bazaar", "a third of the team's fighters carry a gilded weapon that hits 15% harder"),
+            ("a desert stable", "a quarter of the team's fighters ride back in on a fast desert horse"),
+            ("a water garden", "the team gets its breath back faster, and fires go out fast"),
+            ("an observatory", "the team reads its foes: parries are easier to time"),
+        },
     };
 
-    public static string LandmarkName(int culture, int i) => LandmarkInfo[Math.Clamp(culture, 0, 1)][Math.Clamp(i, 0, MaxLandmarks - 1)].Name;
-    public static string LandmarkPerk(int culture, int i) => LandmarkInfo[Math.Clamp(culture, 0, 1)][Math.Clamp(i, 0, MaxLandmarks - 1)].Perk;
+    public static string LandmarkName(int culture, int i) => LandmarkInfo[Math.Clamp(culture, 0, CultureCount - 1)][Math.Clamp(i, 0, MaxLandmarks - 1)].Name;
+    /// <summary>The name without its "a", "an" or "some", for "the forge".</summary>
+    public static string LandmarkPlain(int culture, int i) { string n = LandmarkName(culture, i); return n[(n.IndexOf(' ') + 1)..]; }
+    public static string LandmarkPerk(int culture, int i) => LandmarkInfo[Math.Clamp(culture, 0, CultureCount - 1)][Math.Clamp(i, 0, MaxLandmarks - 1)].Perk;
 
     /// <summary>How many landmarks a team (or, with team -1, the reigning king in 1 vs 1) has built.</summary>
     public int LandmarksOf(int team) =>
@@ -59,8 +89,10 @@ public sealed partial class Game
     public bool HasLandmark(int team, LandmarkKind k)
     {
         if (team < -1) return false;
-        int i = (int)k - CultureOf(team) * MaxLandmarks;
-        return i >= 0 && i < MaxLandmarks && i < LandmarksOf(team);
+        int built = LandmarksOf(team);
+        if (built == 0) return false;
+        int i = LandmarkSlot(CultureOf(team), k);
+        return i >= 0 && i < built;
     }
 
     private bool Has(Fighter f, LandmarkKind k) => HasLandmark(PerkTeam(f), k);
@@ -70,6 +102,7 @@ public sealed partial class Game
     {
         float m = 1;
         if (Has(att, LandmarkKind.Forge) || Has(att, LandmarkKind.Swordsmith)) m *= 1.06f;
+        if (att.Prize != null && att.Prize == att.Weapon) m *= 1.15f;
         if (Has(att, LandmarkKind.FireTower) && RaidTeam >= 0 && RaidTeam != att.Team && Forts.Length == 2 && Math.Abs(att.X - Forts[att.Team].X) < 260) m *= 1.15f;
         return m;
     }
@@ -78,6 +111,7 @@ public sealed partial class Game
 
     private void UpdateKingdomPerks(float dt)
     {
+        UpdateHomelands(dt);
         foreach (var f in Fighters)
             if (f.Alive && f.State == FState.Idle && Time - f.LastCombatTime > 3 && f.Hp < f.MaxHp && Has(f, LandmarkKind.Shrine))
                 f.Hp = Math.Min(f.MaxHp, f.Hp + 2f * dt);
@@ -124,7 +158,7 @@ public sealed partial class Game
         float x = LandmarkX(fort.Team, i);
         for (int k = 0; k < 8; k++) FlameAt(new Vec2(x + _rng.Range(-14f, 14f), Ground - _rng.Range(4f, 40f)), 2);
         AddRuin(fort.Team, true, i);
-        Announce($"Raiders burn down the {TeamName(fort.Team).ToLowerInvariant()} {LandmarkName(CultureOf(fort.Team), i)[2..].TrimStart()}!", TeamColors[1 - fort.Team]);
+        Announce($"Raiders burn down the {TeamName(fort.Team).ToLowerInvariant()} {LandmarkPlain(CultureOf(fort.Team), i)}!", TeamColors[1 - fort.Team]);
         return true;
     }
 
@@ -150,7 +184,7 @@ public sealed partial class Game
         Save.VillageHouses[fort.Team]++;
         int n = Save.VillageHouses[fort.Team];
         StartRising(fort.Team, false, n - 1);
-        string house = CultureOf(fort.Team) == 1 ? "townhouse" : "cottage";
+        string house = HouseWord(CultureOf(fort.Team));
         string what = n == 1 ? $"a {house}" : n == MaxHouses ? $"the last {house}: a whole village!" : $"{house} number {n}";
         AddText($"{TeamName(fort.Team)} team builds {what}", new Vec2(fort.X + (fort.Team == 0 ? 90 : -90), Ground - 60), 10, TeamColors[fort.Team], life: 2.2f);
         Announce($"The {TeamName(fort.Team).ToLowerInvariant()} kingdom grows: {what}.", TeamColors[fort.Team], important: false);
@@ -173,7 +207,7 @@ public sealed partial class Game
         float x = VillageHouseX(fort.Team, Save.VillageHouses[fort.Team]);
         for (int i = 0; i < 6; i++) FlameAt(new Vec2(x + _rng.Range(-10f, 10f), Ground - _rng.Range(4f, 24f)), 2);
         AddRuin(fort.Team, false, Save.VillageHouses[fort.Team]);
-        Announce($"Raiders burn down a {TeamName(fort.Team).ToLowerInvariant()} {(CultureOf(fort.Team) == 1 ? "townhouse" : "cottage")}!", TeamColors[1 - fort.Team]);
+        Announce($"Raiders burn down a {TeamName(fort.Team).ToLowerInvariant()} {HouseWord(CultureOf(fort.Team))}!", TeamColors[1 - fort.Team]);
     }
 
     /// <summary>Where cottage i of a team's village stands (screen x). Team -1 is the king's village in 1 vs 1.</summary>

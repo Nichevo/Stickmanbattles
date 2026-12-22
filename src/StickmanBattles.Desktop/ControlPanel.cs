@@ -290,18 +290,31 @@ internal sealed partial class ControlPanel : Form
         p.Controls.Add(Heading("Factions"));
         p.Controls.Add(Check("Team forts and raids (teams mode), and the king's banner (1 vs 1)", s => s.Forts, (s, v) => s.Forts = v));
         p.Controls.Add(Check("Raiders roll out catapults, ballistas and battering rams", s => s.SiegeWeapons, (s, v) => s.SiegeWeapons = v));
-        p.Controls.Add(Choice("Kingdoms", new[]
-        {
-            ("Random for each side", KingdomStyle.Random), ("One European, one Japanese", KingdomStyle.OneOfEach),
-            ("Both European", KingdomStyle.European), ("Both Japanese", KingdomStyle.Japanese),
-        }, s => s.Kingdoms, (s, v) => s.Kingdoms = v));
         p.Controls.Add(Choice("Fire", new[]
         {
             ("Off (raiders still burn buildings)", FireMode.Off), ("Light: fires are often put out", FireMode.Light), ("Harsh: fires spread and burn fast", FireMode.Harsh),
         }, s => s.Fire, (s, v) => s.Fire = v));
         p.Controls.Add(Check("Keep the kingdoms between sessions (off: they start from a bare fort each time, so you see them grow)", s => s.KingdomsCarryOver, (s, v) => s.KingdomsCarryOver = v));
-        p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (longswords and axes, or katanas and spears)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
-        p.Controls.Add(Note("A kingdom's look is picked when it starts from a bare fort, so changing it shows up the next time a side starts over (or at once when you pick One of each, Both European or Both Japanese)."));
+        p.Controls.Add(Heading("Kingdoms"));
+        var kingdoms = new[]
+        {
+            ("Random", KingdomChoice.Random), ("European", KingdomChoice.European), ("Japanese", KingdomChoice.Japanese), ("Highland clan", KingdomChoice.Highland),
+            ("Harbour town", KingdomChoice.Harbour), ("Northern Raiders", KingdomChoice.Northern), ("Desert kingdom", KingdomChoice.Desert),
+        };
+        p.Controls.Add(Choice("Red's kingdom", kingdoms, s => s.RedKingdom, (s, v) => s.RedKingdom = v));
+        p.Controls.Add(Choice("Blue's kingdom", kingdoms, s => s.BlueKingdom, (s, v) => s.BlueKingdom = v));
+        p.Controls.Add(Note("Random gives the two sides different kingdoms, picked when a side starts from a bare fort. Naming one changes that side at once."));
+        for (int k = 0; k < Game.CultureCount; k++)
+        {
+            string name = Game.CultureNames[k];
+            p.Controls.Add(Check($"{kingdoms[k + 1].Item1} can turn up at random", s => !s.KingdomsLeftOut.Contains(name),
+                (s, v) => s.KingdomsLeftOut = v ? s.KingdomsLeftOut.Where(n => n != name).ToList() : s.KingdomsLeftOut.Append(name).Distinct().ToList()));
+        }
+        p.Controls.Add(Check("Each kingdom's fighters favour its own weapons (katanas, axes, rapiers, scimitars and so on)", s => s.CultureWeapons, (s, v) => s.CultureWeapons = v));
+        p.Controls.Add(Choice("Clothes", new[]
+        {
+            ("Everyone dresses like their homeland", ClothesMode.Everyone), ("Only in team battles", ClothesMode.TeamBattles), ("Off", ClothesMode.Off),
+        }, s => s.CultureClothes, (s, v) => s.CultureClothes = v));
         p.Controls.Add(Check("Bombs blast holes in ledges; teams build barricades and fighters build ladders", s => s.Building, (s, v) => s.Building = v));
         p.Controls.Add(Heading("Do it now"));
         p.Controls.Add(Row(

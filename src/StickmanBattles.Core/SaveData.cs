@@ -129,7 +129,7 @@ public sealed class SaveData
     public int[] VillageHouses { get; set; } = { 0, 0 };
     /// <summary>Landmarks each team has built after its village (blacksmith, chapel, training yard, watchtower, great hall).</summary>
     public int[] Landmarks { get; set; } = { 0, 0 };
-    /// <summary>v6.1: each team's culture (0 European, 1 Japanese; -1 not picked yet).</summary>
+    /// <summary>v6.1: each team's culture (see Game.CultureNames; -1 not picked yet).</summary>
     public int[] Cultures { get; set; } = { -1, -1 };
     /// <summary>Today's challenge (see Game.Challenges).</summary>
     public string ChallengeDay { get; set; } = "";
@@ -183,6 +183,10 @@ public sealed class SaveData
 
 public enum ArenaSize { Strip, Half, FullScreen }
 public enum KingdomStyle { Random, OneOfEach, European, Japanese }
+/// <summary>v6.3: which kingdom one side gets.</summary>
+public enum KingdomChoice { Random, European, Japanese, Highland, Harbour, Northern, Desert }
+/// <summary>v6.3: who wears their homeland's clothes.</summary>
+public enum ClothesMode { Off, TeamBattles, Everyone }
 public enum FireMode { Off, Light, Harsh }
 public enum TerrainMode { None, Generated, Windows, Both }
 public enum Hemisphere { Auto, North, South }
@@ -287,7 +291,14 @@ public sealed class Settings
     public bool Injuries { get; set; } = true;
     /// <summary>v6: in team fights, fighters pair off into one-on-one duels.</summary>
     public bool PairOff { get; set; } = true;
-    /// <summary>v6.1: which look each side's kingdom gets (European castles or Japanese castles).</summary>
+    /// <summary>v6.3: which kingdom each side gets. Random picks two different ones from those not left out.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomChoice RedKingdom { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomChoice BlueKingdom { get; set; }
+    /// <summary>v6.3: cultures that never turn up at random (names from Game.CultureNames).</summary>
+    public List<string> KingdomsLeftOut { get; set; } = new();
+    /// <summary>v6.3: fighters dress like their homeland.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter))] public ClothesMode CultureClothes { get; set; } = ClothesMode.Everyone;
+    /// <summary>v6.1's setting, from when there were two cultures. Read from old settings and turned into the two above.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))] public KingdomStyle Kingdoms { get; set; } = KingdomStyle.Random;
     /// <summary>v6.1: buildings can catch fire, burn down to ruins and be rebuilt.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter))] public FireMode Fire { get; set; } = FireMode.Light;
@@ -335,6 +346,13 @@ public sealed class Settings
         SettingsVersion = CurrentVersion;
     }
 
+    /// <summary>v6.3: the old "Both European" and "Both Japanese" become a choice for each side.</summary>
+    private void SplitKingdoms()
+    {
+        if (Kingdoms is KingdomStyle.European or KingdomStyle.Japanese) RedKingdom = BlueKingdom = Kingdoms == KingdomStyle.European ? KingdomChoice.European : KingdomChoice.Japanese;
+        Kingdoms = KingdomStyle.Random;
+    }
+
     public static Settings LoadOrCreate(string path)
     {
         try
@@ -346,6 +364,8 @@ public sealed class Settings
                 // settings from before v5.1 don't have a version yet
                 using (var doc = JsonDocument.Parse(text))
                     if (!doc.RootElement.TryGetProperty(nameof(SettingsVersion), out _)) s.SettingsVersion = 0;
+                s.KingdomsLeftOut ??= new();
+                s.SplitKingdoms();
                 if (s.SettingsVersion < CurrentVersion) { s.Upgrade(); s.Save(path); }
                 return s;
             }

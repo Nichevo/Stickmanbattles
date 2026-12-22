@@ -25,6 +25,7 @@ public static partial class Painter
         DrawVillages(g, c);
         foreach (var fort in g.Forts) DrawFort(g, c, fort);
         if (g.StartRaidOn) DrawStartTarget(g, c);
+        foreach (var h in g.Helpers) if (h.Kind is HelperKind.Ship or HelperKind.Longship) DrawHelper(g, c, h);
         foreach (var e in g.Siege) DrawSiege(g, c, e);
         foreach (var l in g.Ladders) DrawLadder(g, c, l);
         foreach (var b in g.Barricades) DrawBarricade(g, c, b);
@@ -50,6 +51,7 @@ public static partial class Painter
         foreach (var pk in g.Pickups) DrawPickup(c, pk);
         foreach (var s in g.Strikes) if (!s.Fired) DrawStrike(g, c, s);
         foreach (var a in g.Animals) DrawAnimal(g, c, a);
+        foreach (var h in g.Helpers) if (h.Kind is HelperKind.Boar or HelperKind.Monk) DrawHelper(g, c, h);
         foreach (var f in g.Fighters) if (!f.Alive) DrawFighter(g, c, f);
         foreach (var f in g.Fighters) if (f.Alive) { DrawFighter(g, c, f); DrawLantern(g, c, f); }
         foreach (var p in g.Projectiles) DrawProjectile(c, p, g.Time);
@@ -854,6 +856,8 @@ public static partial class Painter
         if (f.Horse is { } horseCol && f.State != FState.Dead && !f.Jeep)
             DrawHorse(c, new Vec2(f.X, g.Ground - f.Y), dir, horseCol, Math.Abs(f.WalkVX) > 1 && !f.Airborne ? f.WalkPhase * 1.4f : -1, k, alpha, f.Color, f.Airborne);
         if (f.CapeGear is { } cape) DrawCape(g, c, f, s, cape, fwd, alpha);
+        int clothes = g.ClothesOf(f);
+        if (clothes >= 0) DrawClothesBehind(g, c, f, s, clothes, k, alpha);
         if (f.Legend != null) DrawLegendBehind(g, c, f, s, up, fwd, k, alpha);
 
         // soft contact shadow under the feet (shrinks as they leave the ground)
@@ -909,6 +913,7 @@ public static partial class Painter
             c.FillCircle(s.Head - fwd * 1.6f * k + up * 2.2f * k, 2.4f * k, new Rgba(255, 255, 255, (byte)(55 * alpha)));
         }
         if (f.ArmorGear is { } armor) DrawArmor(c, s, armor, fwd, k, alpha, f);
+        if (clothes >= 0) DrawClothes(c, f, s, clothes, k, alpha);
         // eye, so you can tell which way they face
         if (robot) { }
         else if (f.State != FState.Dead) c.FillCircle(s.Head + fwd * 3 * k + up * k, 1.3f * k, new Rgba(255, 255, 255, (byte)(230 * alpha)));
@@ -920,7 +925,8 @@ public static partial class Painter
             var ink = new Rgba(255, 255, 255, (byte)(230 * alpha));
             c.Line(e - dx, e + dx, ink, 1); c.Line(e - dy, e + dy, ink, 1);
         }
-        if (f.HatGear is { } hat) DrawHat(c, s.Head, up, fwd, hat, k, alpha, f.Color);
+        if (clothes >= 0 && PlainHat(f.HatGear)) DrawClothesHat(g, c, f, s.Head, up, fwd, clothes, k, alpha);
+        else if (f.HatGear is { } hat) DrawHat(c, s.Head, up, fwd, hat, k, alpha, f.Color);
         if (f.Legend != null) DrawLegendFront(g, c, f, s, up, fwd, k, alpha);
         if (f.Stone && f.FrozenUntil > g.Time) DrawStoneOver(c, s, k, alpha);
         if (f.IsBoss && f.HatGear == null && !robot && f.Legend == null && !f.Minion) DrawHat(c, s.Head, up, fwd, GearCatalog.Get("skull")!, k, alpha, f.Color);
@@ -932,6 +938,13 @@ public static partial class Painter
         }
         if (alien is not { } ak || !Game.NaturalWeapon(ak)) DrawWeapon(c, f, s.HandF, s.WeaponDir, s.Draw, alpha, k, g.Time);
         else if (ak == AlienKind.Squid) DrawTentacleLash(c, f, s, k, alpha, col, g.Time);
+        if (f.Prize != null && f.Prize == f.Weapon && f.Alive)
+        {
+            // v6.3: a gilded weapon from the bazaar catches the light along its length
+            var gd = s.WeaponDir.Normalized; float glen = f.Weapon.Ranged ? 14 * k : BladeLength(f.Weapon) * k, run = (g.Time * 0.7f + f.X * 0.01f) % 1f;
+            c.Line(s.HandF + gd * glen * 0.25f, s.HandF + gd * glen * 0.92f, new Rgba(255, 206, 70, (byte)(150 * alpha)), 1.6f * k);
+            HearthGlow(c, s.HandF + gd * glen * run, 6 * k, new Rgba(255, 220, 110, (byte)(170 * alpha)));
+        }
         if (f.WeaponWear > 0.35f && f.WearOn == f.Weapon && !f.Weapon.Ranged && f.Alive)
         {
             // v6: nicks and cracks along the blade as it wears
@@ -1952,8 +1965,15 @@ public static partial class Painter
         var woodDark = new Rgba(90, 60, 35, 235);
         var stone = new Rgba(150, 148, 140, 235);
         var stoneDark = new Rgba(110, 108, 100, 235);
-        if (g.CultureOf(fort.Team) == Game.Japanese) DrawFortJapanese(g, c, fort);
-        else DrawFortEuropean(g, c, fort);
+        switch (g.CultureOf(fort.Team))
+        {
+            case Game.Japanese: DrawFortJapanese(g, c, fort); break;
+            case Game.Highland: DrawFortHighland(g, c, fort); break;
+            case Game.Harbour: DrawFortHarbour(g, c, fort); break;
+            case Game.Northern: DrawFortNorthern(g, c, fort); break;
+            case Game.Desert: DrawFortDesert(g, c, fort); break;
+            default: DrawFortEuropean(g, c, fort); break;
+        }
         if (g.OccupiedTeam == fort.Team)
         {
             // an alien force field over the captured castle, and their flag on top
@@ -2133,8 +2153,15 @@ public static partial class Painter
             float x = g.VillageHouseX(team, i);
             var r = RisingAt(false, i);
             if (r != null && g.Time - r.Start < Rising.Time * 0.4f) Frame(x, 9, 24);
-            else if (culture == Game.Japanese) DrawHouseJapanese(g, c, x, i, color, lit, gy);
-            else DrawHouseEuropean(g, c, x, i, color, lit, gy);
+            else switch (culture)
+            {
+                case Game.Japanese: DrawHouseJapanese(g, c, x, i, color, lit, gy); break;
+                case Game.Highland: DrawHouseHighland(g, c, x, i, color, lit, gy); break;
+                case Game.Harbour: DrawHouseHarbour(g, c, x, i, color, lit, gy); break;
+                case Game.Northern: DrawHouseNorthern(g, c, x, i, color, lit, gy); break;
+                case Game.Desert: DrawHouseDesert(g, c, x, i, color, lit, gy); break;
+                default: DrawHouseEuropean(g, c, x, i, color, lit, gy); break;
+            }
             if (r != null) DrawScaffold(g, c, r, 9, 24);
         }
         int outward = team == 0 ? -1 : 1;
@@ -2154,8 +2181,7 @@ public static partial class Painter
             c.Line(hip, hip + new Vec2(0, -7), ink, 1.3f);
             c.Line(hip + new Vec2(0, -6), hip + new Vec2(d * 3, -2), ink, 1.1f);
             c.FillCircle(hip + new Vec2(0, -9.5f), 2.4f, ink);
-            if (culture == Game.Japanese) c.FillPolygon(new[] { hip + new Vec2(-4.5f, -10), hip + new Vec2(0, -14), hip + new Vec2(4.5f, -10) }, new Rgba(200, 170, 100, 240));
-            c.Line(hip + new Vec2(d * 3, -2), hip + new Vec2(d * 3, 4), new Rgba(150, 110, 60, 230), 1);   // a basket handle
+            DrawVillagerExtras(c, hip, d, culture, color);
         }
     }
 

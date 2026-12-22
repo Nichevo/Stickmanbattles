@@ -20,7 +20,6 @@ public sealed partial class Game
     public int RaidTeam { get; private set; } = -1;
     private float _raidUntil, _raidTimer = 45;
     private readonly int[] _fortKOs = new int[2];
-    private KingdomStyle _kingdomStyle;
     private Fort[]? _fortsHeld;    // put away while a tournament has the arena
 
     public bool FortsOn => Settings.Forts && Mode == GameMode.Teams && Tournament == null;
@@ -55,6 +54,7 @@ public sealed partial class Game
             Save.KingdomsStarted = true;
             Forts = new[] { new Fort { Team = 0 }, new Fort { Team = 1 } };
             AssignCultures();
+            Announce($"Red is {KingdomNames[CultureOf(0)]} and Blue is {KingdomNames[CultureOf(1)]}.", new Rgba(120, 100, 70), important: false);
             for (int i = 0; i < 2; i++)
             {
                 Forts[i].Level = Math.Clamp(Save.FortLevels.ElementAtOrDefault(i), 1, 4);
@@ -62,7 +62,7 @@ public sealed partial class Game
                 _fortKOs[i] = TeamKOs[i];
             }
         }
-        if (Settings.Kingdoms != _kingdomStyle) { _kingdomStyle = Settings.Kingdoms; AssignCultures(); }
+        if (KingdomKey() != _kingdomKey) AssignCultures();
         foreach (var fort in Forts)
         {
             fort.X = fort.Team == 0 ? 6 + fort.Width / 2 : Width - 6 - fort.Width / 2;
@@ -107,7 +107,7 @@ public sealed partial class Game
         if (team < 0) team = TeamKOs[0] == TeamKOs[1] ? _rng.Next(2) : _rng.NextDouble() < 0.65 ? (TeamKOs[0] > TeamKOs[1] ? 0 : 1) : (TeamKOs[0] > TeamKOs[1] ? 1 : 0);
         var target = Forts[1 - team];
         var raiders = Fighters.Where(f => f.Team == team && f.Alive && !f.IsBoss && f.State != FState.Waiting)
-            .OrderBy(f => Math.Abs(f.X - target.X)).Take(Math.Max(1, (TeamSize + 1) / 2)).ToList();
+            .OrderBy(f => Math.Abs(f.X - target.X)).Take(Math.Max(1, (TeamSize + 1) / 2 + (HasLandmark(team, LandmarkKind.LongshipDock) ? 1 : 0))).ToList();
         if (raiders.Count == 0) return false;
         foreach (var f in raiders) f.Raiding = true;
         RaidTeam = team;
@@ -118,6 +118,7 @@ public sealed partial class Game
         Announce($"Raid! The {TeamName(team).ToLowerInvariant()} team charges the {TeamName(1 - team).ToLowerInvariant()} fort!", TeamColors[team]);
         MaybeRollOutSiege(team);
         RingTheBell(1 - team);
+        HomelandRaid(team);
         foreach (var f in raiders) Say(f, SayWhen.Greet, null, 0.5f);
         return true;
     }
