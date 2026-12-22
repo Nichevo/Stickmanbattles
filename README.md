@@ -19,6 +19,22 @@ King of the hill: when a fighter is knocked out, it comes back from the screen e
 
 ![The desktop kraken](docs/v5-kraken.gif)
 
+## New in v6.2
+
+![The same fight before and after: planted feet, weighty swings, and hits that knock them the right way](docs/v62-animation.gif)
+
+* **Better fight animation:** feet stay planted when they walk, run or get shoved back. Heavy weapons start slowly, are stepped into and
+  carry on past the target; light blades snap back. A hit bends the body by where it lands (a chop drives them down, a rising cut
+  lifts them, a thrust folds them up), blocks jolt the guard, and knockouts fall the way they were struck. Tired fighters hunch and
+  heave. The fights themselves play out exactly as before. Untick "Smooth fight animation" on the Display tab for the old poses.
+* **Out of the way of full-screen apps:** when a game, video or slide show fills their screen, the fighters hide, pause and go quiet,
+  then carry on where they left off. Game tab: hide and pause (the default), hide but keep fighting, or stay on top.
+  Ctrl+Alt+H brings them back over it.
+* **Pick a screen:** with more than one monitor, choose which one they fight on (Game tab or the tray menu). If it's unplugged they
+  move to the main one until it's back.
+* **Fixed:** a biplane's bomb deciding a tournament match could crash the game (new in v6.1.2). If a fight ever does go wrong, the game now
+  starts a fresh one instead of closing.
+
 ## New in v6.1.2
 
 A bug-fix release after a full review. The most noticeable fixes:

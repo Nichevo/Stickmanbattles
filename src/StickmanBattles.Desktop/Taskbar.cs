@@ -19,13 +19,24 @@ internal static class Taskbar
         public int BatteryLifeTime, BatteryFullLifeTime;
     }
 
-    /// <summary>The Start button's centre in screen pixels, or null if there's no taskbar along the bottom.</summary>
-    public static int? StartButtonScreenX(float dpi)
+    /// <summary>The Start button's centre in screen pixels, or null if there's no taskbar along the bottom of that screen.</summary>
+    public static int? StartButtonScreenX(float dpi, int screenLeft, int screenRight)
     {
         try
         {
             var tray = FindWindow("Shell_TrayWnd", null);
             if (tray == IntPtr.Zero || !GetWindowRect(tray, out var tr)) return null;
+            if (tr.Left < screenLeft || tr.Left >= screenRight)
+            {
+                // the main taskbar is on another screen: look for this screen's own one
+                var second = IntPtr.Zero;
+                do
+                {
+                    second = FindWindowEx(IntPtr.Zero, second, "Shell_SecondaryTrayWnd", null);
+                    if (second == IntPtr.Zero || !GetWindowRect(second, out tr)) return null;
+                } while (tr.Left < screenLeft || tr.Left >= screenRight);
+                tray = second;
+            }
             if (tr.Right - tr.Left < tr.Bottom - tr.Top) return null; // taskbar on the side
             var start = FindWindowEx(tray, IntPtr.Zero, "Start", null);
             if (start != IntPtr.Zero && GetWindowRect(start, out var sr) && sr.Right > sr.Left)

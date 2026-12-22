@@ -80,6 +80,7 @@ public sealed class Fighter
     public bool Climbing;
     public int SwingVariant;     // which way this attack swings (see Game.PickSwing)
     public float HitStop;        // a tiny freeze when a blow lands, so hits feel solid
+    public readonly Motion Motion = new();      // v6.2: how the body moves between poses (looks only)
     public readonly List<Vec2> Trail = new();   // recent weapon-tip positions for the swoosh
     public float ThrowVX, ThrowVY;
     public bool HitLanded;

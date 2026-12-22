@@ -123,7 +123,7 @@ public static partial class Painter
         _ => Math.Clamp(w.Reach * 0.5f, 14, 46),
     };
 
-    private struct Pose
+    internal struct Pose
     {
         public float Lean;       // torso tilt, radians, + = forward
         public float Crouch;     // 0..1
@@ -138,6 +138,10 @@ public static partial class Painter
         public float Lunge;      // 0..1 front foot driven forward
         public float Bob;        // hip bob, px (breathing, bouncing)
         public float Stance;     // extra foot spread, px
+        // v6.2
+        public float HeadTilt;   // the head snapping forward (+) or back on the neck, radians
+        public float HipShift;   // hips pushed forward (+) or back over the feet, px
+        public float FootLift;   // front foot off the ground, px
     }
 
     /// <summary>Wind-up arm/weapon angles, then where the strike ends, for each swing variant.</summary>
@@ -171,6 +175,7 @@ public static partial class Painter
         if (f.Shield != null) p.ArmBack = 0.75f;
         p.Lean = f.State == FState.Idle && Math.Abs(f.WalkVX) > 1 ? 0.12f * Math.Sign(f.WalkVX) * f.Facing : 0.04f;
         var style = g.StyleOf(f);
+        bool squaredUp = false;
         // gentle breathing, so nobody stands frozen
         p.Bob = MathF.Sin(g.Time * 2.6f + f.X * 0.05f) * 0.7f;
         if (f.State == FState.Idle && !w.Ranged && !w.Magic && f.Target is { Alive: true } foe && Math.Abs(foe.X - f.X) < 260 && !f.Airborne)
@@ -205,7 +210,10 @@ public static partial class Painter
                     break;
             }
             idleA = p.ArmFront; idleW = p.WeaponAng;
+            squaredUp = true;
         }
+        bool smooth = g.Settings.SmoothAnimation;
+        if (smooth && f.State is FState.Idle or FState.Entering) NaturalStance(g, f, squaredUp, ref p);
         int v = f.SwingVariant;
 
         // Ranged and thrown weapons are "aimed" during the attack.
@@ -243,6 +251,11 @@ public static partial class Painter
             case FState.Leap:
                 p.Tuck = MathF.Sin(MathF.PI * t); p.Lean = 0.15f;
                 p.ArmFront = -2.3f; p.WeaponAng = w.Thrust ? -0.6f : -2.6f; p.ArmBack = -1.2f;
+                break;
+
+            // v6.2: melee swings with weight behind them
+            case FState.Windup or FState.Strike or FState.Recover when smooth && !shot && w.Shape != WeaponShape.Whip:
+                WeightySwing(f, t, idleA, idleW, ref p);
                 break;
 
             case FState.Windup:
@@ -372,17 +385,26 @@ public static partial class Painter
     /// <summary>Where every joint of a fighter is right now (screen coordinates).</summary>
     public static Skeleton ComputeSkeleton(Game g, Fighter f)
     {
-        var p = ComputePose(g, f);
+        bool smooth = f.Motion.Ready && g.Settings.SmoothAnimation;
+        var p = smooth ? f.Motion.Shown : ComputePose(g, f);
         float k = f.Size;
         int dir = f.Facing;
         float gy = g.Ground - f.Y;
         bool riding = f.Horse != null && f.State != FState.Dead;
-        if (riding) { gy -= (f.Jeep ? 7 : Fighter.SaddleHeight) * k; p.Crouch = 0.4f; p.Tuck = 0; p.Kick = 0; p.Lunge = 0; p.Stance = 0; if (f.ChargeMode == 1) p.Lean += 0.35f; }
+        if (riding) { gy -= (f.Jeep ? 7 : Fighter.SaddleHeight) * k; p.Crouch = 0.4f; p.Tuck = 0; p.Kick = 0; p.Lunge = 0; p.Stance = 0; p.HipShift = 0; if (f.ChargeMode == 1) p.Lean += 0.35f; }
         Vec2 F(float angle, float len) => new(MathF.Cos(angle) * len * k * dir, MathF.Sin(angle) * len * k);
 
         var hip = new Vec2(f.X + dir * p.Lunge * 4 * k, gy - (30 - 9 * p.Crouch - 4 * p.Lunge - p.Bob) * k);
+        Vec2 stepF = default, stepB = default;
+        bool stepped = smooth && !riding;
+        if (stepped)
+        {
+            PlaceLegs(f, f.Motion, p, out float hx, out float hy, out stepF, out stepB);
+            hip = new Vec2(f.X + dir * hx * k, gy - hy * k);
+            if (f.Motion.Trembling) hip += new Vec2(MathF.Sin(g.Time * 190) * 1.3f * k, 0);   // shuddering at the moment of impact
+        }
         var neck = hip + new Vec2(MathF.Sin(p.Lean) * 26 * k * dir, -MathF.Cos(p.Lean) * 26 * k);
-        var head = neck + new Vec2(MathF.Sin(p.Lean) * 9 * k * dir, -MathF.Cos(p.Lean) * 9 * k);
+        var head = neck + new Vec2(MathF.Sin(p.Lean + p.HeadTilt) * 9 * k * dir, -MathF.Cos(p.Lean + p.HeadTilt) * 9 * k);
         var shoulder = neck + (hip - neck).Normalized * 4 * k;
 
         // legs: IK toward foot targets on the ground
@@ -392,6 +414,11 @@ public static partial class Painter
         float limp = f.LegHurt > 0 && moving ? 0.45f : 1f;   // v6: a hurt leg barely leaves the ground
         var footF = new Vec2(hip.X + dir * (stance + swing * 9 * k * limp + p.Lunge * 11 * k), gy - (moving ? Math.Max(0, MathF.Sin(f.WalkPhase)) * 4 * k * limp : 0));
         var footB = new Vec2(hip.X - dir * ((stance + swing * 9 * k) * 0.9f + p.Lunge * 7 * k), gy - (moving ? Math.Max(0, -MathF.Sin(f.WalkPhase)) * 4 * k : 0));
+        if (stepped)
+        {
+            footF = new Vec2(f.X + dir * stepF.X * k, gy - stepF.Y * k);
+            footB = new Vec2(f.X + dir * stepB.X * k, gy - stepB.Y * k);
+        }
         if (p.Tuck > 0)
         {
             footF = Vec2.Lerp(footF, hip + new Vec2(dir * 10 * k, 14 * k), p.Tuck);
@@ -409,6 +436,8 @@ public static partial class Painter
 
         var elbowF = shoulder + F(p.ArmFront + 0.35f, 11);
         var handF = elbowF + F(p.ArmFront - 0.35f, 11);
+        if (smooth && p.BodyRot == 0 && !f.Weapon.Ranged && !f.Airborne && f.State is FState.Strike or FState.Recover or FState.Hurt or FState.Idle)
+            p.WeaponAng = ClearOfGround(p.WeaponAng, (gy - handF.Y) / k, BladeLength(f.Weapon));
         var wdir = new Vec2(MathF.Cos(p.WeaponAng) * dir, MathF.Sin(p.WeaponAng));
 
         Vec2 elbowB, handB;
@@ -438,6 +467,13 @@ public static partial class Painter
             var pivot = p.RotAboutFeet ? new Vec2(f.X, gy) : new Vec2(f.X, gy - 22 * k);
             for (int i = 0; i < Skeleton.Count; i++) s[i] = pivot + (s[i] - pivot).Rotate(p.BodyRot);
             s.WeaponDir = wdir.Rotate(p.BodyRot);
+        }
+        if (smooth && f.Motion.TurnTime < 0.12f)
+        {
+            // turning round: narrow for a moment as they come about, rather than flipping like a card
+            float wide = MathUtil.Lerp(0.2f, 1, EaseInOut(f.Motion.TurnTime / 0.12f));
+            for (int i = 0; i < Skeleton.Count; i++) s[i] = new Vec2(f.X + (s[i].X - f.X) * wide, s[i].Y);
+            s.WeaponDir = new Vec2(s.WeaponDir.X * wide, s.WeaponDir.Y).Normalized;
         }
         return s;
     }

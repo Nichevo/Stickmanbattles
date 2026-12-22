@@ -207,7 +207,7 @@ public sealed partial class Game
             if (f.IsBoss && f.BossKind == BossKind.Dragon) UpdateDragon(f, dt);
             else if (IsTank(f)) UpdateTank(f, dt);
             else if (f.IsBoss && f.BossKind == BossKind.Tentacle) UpdateTentacleFull(f, dt);
-            else { UpdateFighter(f, dt); RecordTrail(f); }
+            else { UpdateFighter(f, dt); Painter.Animate(this, f, dt); RecordTrail(f); }
         Separate();
         UpdatePickups(dt);
         UpdateProjectiles(dt);

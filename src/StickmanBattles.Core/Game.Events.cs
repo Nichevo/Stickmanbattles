@@ -184,7 +184,8 @@ public sealed partial class Game
     {
         var t = Tournament!;
         if (t.Results[t.Round][t.Match] != null) return; // both went down; the first knockout counts
-        winner ??= Fighters.FirstOrDefault(f => f != loser && !f.IsBoss);
+        // only the opponent can win the match, even when it was a bomb from a passing biplane that did it
+        if (winner == null || winner == loser || !Fighters.Contains(winner) || winner.IsBoss) winner = Fighters.FirstOrDefault(f => f != loser && !f.IsBoss);
         if (winner == null) return;
         t.Results[t.Round][t.Match] = winner.Name;
         if (t.Round == t.RoundCount - 1)
