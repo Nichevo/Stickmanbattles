@@ -82,7 +82,9 @@ public sealed partial class Game
     /// <summary>A window moved: fighters on it ride along, wobble, or get flung off if it was yanked.</summary>
     private void CarryOnWindows(List<Platform> old, List<Platform> now)
     {
-        float dt = Math.Max(0.016f, Time - _windowsAt);
+        float dt = Time - _windowsAt;
+        if (dt <= 0) dt = 1;   // paused, or the first look: they just ride along
+        dt = Math.Max(0.016f, dt);
         _windowsAt = Time;
         foreach (var o in old)
         {
@@ -102,7 +104,7 @@ public sealed partial class Game
                     f.Airborne = true;
                     f.FallStartY = f.Y = n.Height;
                     f.VY = Math.Clamp(vy * 0.5f, 120, 700);
-                    f.JumpVX = Math.Clamp(vx * 0.6f, -700, 700);
+                    f.JumpVX = f.ThrowVX = Math.Clamp(vx * 0.6f, -700, 700);
                     AddText("WHOA!", new Vec2(f.X, Ground - f.Y - f.Height - 10), 11, f.Color, life: 1);
                     continue;
                 }
@@ -154,6 +156,16 @@ public sealed partial class Game
         }
         if (first != null) { Boss = first; return true; }   // only one turned up: an ordinary boss fight
         return false;
+    }
+
+    /// <summary>One of the two is beaten or has left: whoever's left is an ordinary boss (everyone against it, and it gets bored in time).</summary>
+    private void SettleBossWar()
+    {
+        if (_bossWarOther is not { } other || BossWar) return;
+        if (Boss is { Alive: false }) return;   // still falling over
+        if (other.Alive && Fighters.Contains(other)) { if (Boss == null) Boss = other; }
+        _bossWarOther = null;
+        foreach (var f in Fighters) f.BossSide = -1;
     }
 
     /// <summary>Who fights whom while a boss war is on. Null when there's no special rule.</summary>

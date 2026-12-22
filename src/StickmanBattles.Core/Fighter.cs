@@ -178,7 +178,7 @@ public sealed class Fighter
     public float HealTime, BaitUntil;
     public bool SecondWindUsed;
     public Fighter? Grabbed;          // kraken: who this tentacle is holding
-    public float SlamX;
+    public float SlamX, GrabUntil;
     public int BossSide = -1;         // boss wars: which side this boss is on
     // v5.1 melee: locked blades, knockdowns, disarms
     public bool Binding;

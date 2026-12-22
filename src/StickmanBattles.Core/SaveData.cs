@@ -71,7 +71,7 @@ public sealed class FighterRecord
 
     /// <summary>The fighter that has beaten this one most often (at least 3 times).</summary>
     [JsonIgnore]
-    public string? Rival => KilledBy.Where(kv => kv.Value >= (Trait == "Vengeful" ? 2 : 3)).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
+    public string? Rival => KilledBy.Where(kv => !kv.Key.StartsWith("legend-") && kv.Value >= (Trait == "Vengeful" ? 2 : 3)).OrderByDescending(kv => kv.Value).Select(kv => kv.Key).FirstOrDefault();
 
     public void SetSlot(GearSlot slot, string id)
     {
@@ -140,6 +140,19 @@ public sealed class SaveData
     public bool ChallengeDone { get; set; }
     public int ChallengesCompleted { get; set; }
 
+    /// <summary>Set once this session's kingdoms have started from bare forts, so changing mode or team size doesn't flatten them again.</summary>
+    [JsonIgnore] public bool KingdomsStarted { get; set; }
+
+    /// <summary>The panel's "Forget everything": back to a new game, apart from today's challenge (so it can't be earned twice).</summary>
+    public void ForgetEverything()
+    {
+        Fighters.Clear(); Reigns.Clear(); Bets.Clear(); Legends.Clear(); EventCounts.Clear(); EventLast.Clear();
+        Rounds = TournamentsHeld = BossesSlain = ChallengesCompleted = 0;
+        Points = BestPoints = 100;
+        FortLevels = new[] { 1, 1 }; VillageHouses = new[] { 0, 0 }; Landmarks = new[] { 0, 0 }; Cultures = new[] { -1, -1 };
+        KingdomsStarted = false;
+    }
+
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = false };
 
     public static SaveData Load(string path)
@@ -161,6 +174,7 @@ public sealed class SaveData
     {
         if (Reigns.Count > 500) Reigns.RemoveRange(0, Reigns.Count - 500);
         if (Bets.Count > 200) Bets.RemoveRange(0, Bets.Count - 200);
+        foreach (var f in Fighters.Values) f.Brain.Trim();
         var tmp = path + ".tmp";
         File.WriteAllText(tmp, JsonSerializer.Serialize(this, Options));
         File.Move(tmp, path, overwrite: true);
@@ -331,13 +345,24 @@ public sealed class Settings
             }
             File.WriteAllText(path, JsonSerializer.Serialize(new Settings(), Options));
         }
-        catch { }
+        catch
+        {
+            // Keep a copy of unreadable settings: the next save would write the defaults over them.
+            try { File.Copy(path, path + ".broken", overwrite: true); } catch { }
+        }
         return new Settings();
     }
 
     public void Save(string path)
     {
-        try { File.WriteAllText(path, JsonSerializer.Serialize(this, Options)); } catch { }
+        // write beside it and swap, so a crash or power cut half way can't leave a broken file
+        try
+        {
+            var tmp = path + ".tmp";
+            File.WriteAllText(tmp, JsonSerializer.Serialize(this, Options));
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch { }
     }
 
     public Settings Clone() => JsonSerializer.Deserialize<Settings>(JsonSerializer.Serialize(this, Options), Options)!;

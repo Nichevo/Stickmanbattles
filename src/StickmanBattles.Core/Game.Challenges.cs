@@ -38,19 +38,21 @@ public sealed partial class Game
         _challengeCheck -= dt;
         if (_challengeCheck > 0 || !Settings.DailyChallenges) return;
         _challengeCheck = 5;
-        string day = Clock().ToString("yyyy-MM-dd");
+        string day = Clock().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
         if (Save.ChallengeDay == day && Save.ChallengeKind != "") return;
         NewChallenge(day);
     }
 
     private void NewChallenge(string day)
     {
-        var rng = new Random(day.GetHashCode() & 0x7fffffff ^ 0x5bd1e995);
+        // (string.GetHashCode is different every time the program runs, so the date's digits are the seed)
+        var rng = new Random(int.Parse(day.Replace("-", ""), System.Globalization.CultureInfo.InvariantCulture) ^ 0x5bd1e995);
         var options = new List<(string Kind, string Arg, int Goal)>
         {
-            ("parry", "", 12), ("streak", "", 4), ("ranged", "", 5), ("underdog", "", 2), ("plunge", "", 3),
+            ("parry", "", 12), ("streak", "", 4), ("ranged", "", 5), ("underdog", "", 2),
         };
-        var melee = Armory.Weapons.Where(w => !w.Ranged && (Settings.SciFi || !w.SciFi)).ToList();
+        if (Platforms.Count > 1) options.Add(("plunge", "", 3));   // needs something to jump off
+        var melee = Armory.Weapons.Where(w => !w.Ranged && (Settings.SciFi || !w.SciFi) && (Settings.Enchanted || !w.Enchanted) && (Settings.Eras || !w.Era)).ToList();
         options.Add(("weapon", melee[rng.Next(melee.Count)].Name, 3));
         options.Add(("weapon", melee[rng.Next(melee.Count)].Name, 3));
         if (Settings.Bosses != EventRate.Off || Settings.WorldEvents != EventRate.Off) options.Add(("boss", "", 1));
@@ -73,7 +75,7 @@ public sealed partial class Game
         if (!Settings.DailyChallenges || Save.ChallengeDone || Save.ChallengeKind == "" || f == null || f.IsBoss) return;
         bool counts = (Save.ChallengeKind, what) switch
         {
-            ("weapon", "ko") => f.Weapon.Name == Save.ChallengeArg,
+            ("weapon", "ko") => f.Weapon.Name == Save.ChallengeArg || f.Weapon.Name == "Golden " + Save.ChallengeArg.ToLowerInvariant(),
             ("ranged", "ko") => f.Weapon.Ranged,
             ("joust", "ko") => f.Horse != null,
             ("underdog", "ko") => other != null && other.Level - f.Level >= 3,

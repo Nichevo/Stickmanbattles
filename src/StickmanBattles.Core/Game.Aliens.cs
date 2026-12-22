@@ -228,7 +228,14 @@ public sealed partial class Game
 
     private void UpdateOccupation(Ufo u, float dt)
     {
-        if (OccupiedTeam < 0 || Forts.Length != 2) { OccupiedTeam = -1; u.Phase = 3; return; }
+        if (OccupiedTeam < 0 || Forts.Length != 2)
+        {
+            // forts switched off under them: whoever's left goes home with the saucer
+            OccupiedTeam = -1;
+            u.Phase = 3; u.BeamTime = 1;
+            foreach (var a in Fighters.Where(o => o.Alien != null).ToList()) Fighters.Remove(a);
+            return;
+        }
         var fort = Forts[OccupiedTeam];
         // the saucer parks above the castle
         float tx = float.IsNaN(u.AbductX) ? fort.X : u.AbductX, ty = Math.Max(30, Ground - fort.Height - 70);

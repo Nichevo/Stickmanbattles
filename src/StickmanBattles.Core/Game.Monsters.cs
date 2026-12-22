@@ -70,6 +70,7 @@ public sealed partial class Game
 
     private void UpdateMonsters(float dt)
     {
+        SettleBossWar();
         UpdateRobotBoss(dt);
         UpdatePlanes(dt);
         UpdateInvasion(dt);
@@ -86,7 +87,7 @@ public sealed partial class Game
         Emit(SoundKind.Explosion, 0.5f, x);
         foreach (var o in Fighters)
         {
-            if (o == g || !o.Targetable || o.Airborne || Math.Abs(o.X - x) > 150 || Math.Abs(o.FloorY - g.FloorY) > 10) continue;
+            if (!Enemies(g, o) || !o.Targetable || o.Airborne || Math.Abs(o.X - x) > 150 || Math.Abs(o.FloorY - g.FloorY) > 10) continue;
             o.Hp -= 5;
             o.KX += Math.Sign(o.X - x) * 260;
             o.SetState(FState.Stunned, 0.55f);
@@ -111,7 +112,7 @@ public sealed partial class Game
         }
         d.KX = 0;
         if (d.State is FState.Hurt or FState.Stunned && d.StateTime > 0.15f) d.SetState(FState.Idle);
-        var target = Fighters.Where(o => o != d && o.Targetable).OrderBy(o => Math.Abs(o.X - d.X)).FirstOrDefault();
+        var target = Fighters.Where(o => Enemies(d, o) && o.Targetable).OrderBy(o => Math.Abs(o.X - d.X)).FirstOrDefault();
         float cruise = DragonCruise;
         d.DragonTimer -= dt;
         d.WalkPhase += dt * 6;
@@ -126,7 +127,7 @@ public sealed partial class Game
             {
                 Announce($"{d.Shown} flies away to find easier prey.", d.Color);
                 Fighters.Remove(d);
-                Boss = null;
+                if (Boss == d) Boss = null;
             }
             return;
         }
@@ -177,7 +178,7 @@ public sealed partial class Game
                 {
                     foreach (var o in Fighters)
                     {
-                        if (o == d || !o.Targetable || d.DragonHit.Contains(o) || Math.Abs(o.X - d.X) > 45 * d.Size || o.Y > d.Y + 50) continue;
+                        if (!Enemies(d, o) || !o.Targetable || d.DragonHit.Contains(o) || Math.Abs(o.X - d.X) > 45 * d.Size || o.Y > d.Y + 50) continue;
                         d.DragonHit.Add(o);
                         var spec = new AttackSpec(0, 0, 0, 11, 300, 0, 0, false, false, 0);
                         Resolve(d, o, spec, isProjectile: false, dir: d.Facing);

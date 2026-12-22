@@ -54,6 +54,7 @@ public sealed partial class Game
     }
 
     private readonly Dictionary<string, float> _eventDue = new();
+    private readonly Dictionary<string, EventRate> _eventRate = new();   // the rate each time was picked for
     private float _bigEventEnded = -999;
     private bool _wasBig;
     private bool _tournamentQueued;
@@ -78,18 +79,20 @@ public sealed partial class Game
         _wasBig = big;
         if (Fighters.Count(f => f.Alive && !f.IsBoss) < 2) return;
         EventKind? due = null;
+        // big events take turns, with a breather between them; the small ones carry on regardless
+        bool bigWaits = big || Time - _bigEventEnded < 45;
         foreach (var k in EventKinds)
         {
             if (!_eventDue.TryGetValue(k.Key, out var at) || RateOf(k) == EventRate.Off && at < float.MaxValue)
             {
                 _eventDue[k.Key] = at = RateOf(k) == EventRate.Off ? float.MaxValue : Time + 45 + NextGap(k) * 0.5f;
             }
-            else if (at == float.MaxValue && RateOf(k) != EventRate.Off) _eventDue[k.Key] = at = Time + NextGap(k);
+            else if (RateOf(k) != EventRate.Off && _eventRate.GetValueOrDefault(k.Key, RateOf(k)) != RateOf(k)) _eventDue[k.Key] = at = Time + NextGap(k);
+            _eventRate[k.Key] = RateOf(k);
+            if (k.Big && bigWaits) continue;
             if (Time >= at && (due == null || at < _eventDue[due.Key])) due = k;
         }
         if (due == null) return;
-        // big events take turns, with a breather between them
-        if (due.Big && (big || Time - _bigEventEnded < 45)) return;
         if (due.Start(this))
         {
             _eventDue[due.Key] = Time + NextGap(due);

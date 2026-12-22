@@ -39,7 +39,9 @@ public sealed partial class Game
     /// <summary>One step of a climb. Returns true while still on the wall.</summary>
     private bool Climb(Fighter f, float dt)
     {
-        if (!f.Alive || f.State is FState.Hurt or FState.Stunned or FState.Thrown or FState.Grabbed or FState.Dead || f.Airborne)
+        // the window was closed, moved or minimised under them
+        bool gone = !Platforms.Any(p => Math.Abs(p.Height - f.ClimbTop) < 3 && p.Covers(f.ClimbLandX, 6));
+        if (gone || !f.Alive || f.State is FState.Hurt or FState.Stunned or FState.Thrown or FState.Grabbed or FState.Dead || f.Airborne)
         {
             // knocked off the wall
             f.ClimbTop = -1; f.Climbing = false;

@@ -43,7 +43,7 @@ public sealed partial class Game
     public void Bless(Fighter f)
     {
         if (!f.Alive) return;
-        float heal = Math.Min(f.MaxHp - f.Hp, f.MaxHp * 0.4f);
+        float heal = Math.Max(0, Math.Min(f.MaxHp - f.Hp, f.MaxHp * 0.4f));
         f.Hp += heal;
         f.BurnUntil = 0;
         AddText($"+{heal:0}", new Vec2(f.X, Ground - f.Y - f.Height - 25), 11, new Rgba(60, 190, 90), life: 1.2f);
@@ -69,7 +69,7 @@ public sealed partial class Game
 
     private void EatFood(Fighter f, Pickup p)
     {
-        float heal = Math.Min(f.MaxHp - f.Hp, 30);
+        float heal = Math.Max(0, Math.Min(f.MaxHp - f.Hp, 30));
         f.Hp += heal;
         f.Stamina = Fighter.MaxStamina;
         AddText(_rng.Next(3) switch { 0 => "nom!", 1 => "yum!", _ => "munch" }, new Vec2(f.X, Ground - f.Y - f.Height - 20), 9, f.Color);

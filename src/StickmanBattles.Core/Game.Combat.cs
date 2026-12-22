@@ -521,14 +521,20 @@ public sealed partial class Game
             }
             CommentKO(winner, loser);
             MaybeRaiseFallen(loser);
-            if (!winner.IsBoss && !loser.IsBoss) RecordRivalry(winner, loser);
+            if (!winner.IsBoss && !loser.IsBoss && winner.Legend == null && loser.Legend == null) RecordRivalry(winner, loser);
             if (winner.Streak >= 3) AddText($"{winner.Shown} x{winner.Streak}!", new Vec2(winner.X, Ground - winner.Y - 130 * winner.Size), 12, winner.Color);
         }
 
         if (loser.Alien != null) AlienDown(loser, winner);
+        else if (loser.Minion || (loser.IsBoss && loser.BossKind == BossKind.Tentacle && KrakenOn))
+        {
+            // one of the crew, or one arm of several: the boss itself is still up
+            if (winner != null) GainXp(winner, 30);
+        }
         else if (loser.IsBoss) BossDefeated(loser, winner);
         else if (Tournament != null) TournamentKO(loser, winner);
-        else if (Mode == GameMode.Duel && winner != null && !winner.IsBoss) UpdateReign(winner, loser);
+        // a hero who dropped in to spar doesn't win or lose the crown
+        else if (Mode == GameMode.Duel && winner != null && !winner.IsBoss && winner.Legend == null && loser.Legend == null) UpdateReign(winner, loser);
 
         SettleBets(winner, loser);
         SuddenDeathOn = false;
@@ -551,8 +557,10 @@ public sealed partial class Game
             GainXp(winner, 10);
         }
         if (oldRival != winner.Name && loser.Record.Rival == winner.Name)
+        {
             AddText($"{loser.Shown} now has a rival: {winner.Shown}", new Vec2(Width / 2, Ground - 140), 10, loser.Color, life: 2.5f);
             Announce($"A rivalry is born: {loser.Shown} vs {winner.Shown}.", loser.Color);
+        }
     }
 
     /// <summary>The reign that is still going (king of the hill), if any.</summary>
@@ -574,8 +582,10 @@ public sealed partial class Game
             reign.Ended = DateTime.Now;
             reign.EndedBy = winner.Shown;
             if (reign.Survived >= 3)
+            {
                 AddText($"{reign.KingName}'s reign ends after {reign.Survived}!", new Vec2(Width / 2, Ground - 150), 11, loser.Color, life: 2.5f);
-                if (reign.Survived >= 3) Announce($"The end of an era: {reign.KingName} falls after {reign.Survived}!", loser.Color);
+                Announce($"The end of an era: {reign.KingName} falls after {reign.Survived}!", loser.Color);
+            }
         }
         Say(winner, SayWhen.Crowned, loser, 0.5f);
         Announce($"{winner.Shown} takes the crown!", winner.Color);
@@ -598,7 +608,7 @@ public sealed partial class Game
 
     private void OnDeathTimeout(Fighter f)
     {
-        if (f.IsBoss || f.Legend != null) { Fighters.Remove(f); if (Boss == f) Boss = null; return; }
+        if (f.IsBoss || f.Legend != null) { Fighters.Remove(f); if (Boss == f) Boss = Fighters.FirstOrDefault(o => o.IsBoss && o.BossKind == BossKind.Tentacle && o.Alive); return; }
         if (Tournament != null) { TournamentDeathTimeout(f); return; }
         if (MaybeStartEvent()) return;
         Respawn(f);
@@ -626,6 +636,8 @@ public sealed partial class Game
         f.LastHitBy = null;
         f.SaidHurt = false;
         f.Raiding = false;
+        f.ClimbTop = -1; f.Climbing = false; f.Perch = null;   // knocked out half way up a window
+        f.HitStop = 0; f.ChargeMode = 0; f.ThrowVX = f.ThrowVY = 0;
 
         bool right;
         if (Mode == GameMode.Teams && Tournament == null) right = f.Team == 1;
